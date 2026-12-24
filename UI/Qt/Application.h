@@ -184,7 +184,6 @@ public:
     bool is_finishing_quit() const { return m_quit_is_finishing; }
     bool confirm_stop_active_downloads(QWidget* parent = nullptr);
 
-    void update_feedback_buttons();
     void report_active_view() const;
 
     BrowserWindow& active_window() const { return *m_active_window; }

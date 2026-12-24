@@ -80,27 +80,25 @@ All sizes are in logical pixels.
 | Element | Size | Notes |
 |---|---|---|
 | Traffic lights inset | 12 px from the top, 12 px from the left (centered 18 px down; if the system draws larger lights, keep the center) | The same on both sides. Never change one without the other. |
-| Tab strip | 35 px | Window-level items (traffic lights, Ladybird button, Linux close button) sit on one line 18 px from the top. The Ladybird button and the all-tabs button run from 5 to 31 px: their tops are level with the active tab's top, with 4 px below. Tab contents and the new tab button are centered on the tab row, 20 px from the top, the exact middle of the active tab. |
-| Toolbar | 40 px | Directly below the tab strip, in the toolbar color. |
-| Drag space | 44 px | Always kept free after the + button (before the window controls on Windows). |
-| Bookmarks bar | 30 px | Optional, below the toolbar. Set to show on hover, it slides down over the page while the pointer is over the toolbar, the sidebar or the bar itself. |
+| Toolbar | 40 px | The URL field sits in the top row with the window and navigation controls. Empty toolbar space lets you drag the window. |
+| Bookmarks bar | 30 px | Optional, centered below the toolbar. In horizontal mode the bar opens above the tabs, including on hover. With vertical tabs a hover reveal overlays the page. |
+| Tab strip | 30 px | Horizontal tabs span the full window below the bookmarks bar or directly below the toolbar when bookmarks are hidden. |
 | Window corner radius | 10 px (macOS), 6 px (client-side decorations elsewhere) | Custom corners become square when maximized or full screen. Native window frames follow the platform. |
 
 ### Tabs
 
 | Element | Size | Notes |
 |---|---|---|
-| Inactive tab | No fill at rest | Content laid out in the same 30 px row as the active tab |
-| Hovered tab | 30 px tall | The active tab's exact outline (full slot width, 8 px top radius, flush with the toolbar) in the `hover` fill, without the feet. Drawn under the active tab, so a neighboring foot overlaps it cleanly. |
-| Active tab | 30 px tall | 8 px top radius plus an 8 px inverted "foot" on each side where it joins the toolbar. 5 px of strip shows above it. |
-| End insets | Favicon 7 px from the left edge; × glyph 11 px from the right edge | Rule: each end item is as far from the tab's side as it is from the tab's top (the 16 px favicon sits 7 px down, the 8 px × glyph 11 px down). Padding: active 0 6 px 0 7 px; inactive 3 px inset + 0 3 px 0 4 px, so favicons and × never move when a tab becomes active. |
-| Favicon to title | 8 px | |
-| Close button | 18 px hover square, 7 px × (14 px glyph box); click area extends to the full tab height | The × is always visible on every tab except pinned tabs, in `muted`. On tabs that are neither active nor hovered it is dimmed as a whole, to 75% opacity in light and 55% in dark and private, and it is at full opacity on the active tab, on a hovered tab and with increased contrast. Its hover square appears on hover. Indicators like the speaker, the microphone and the camera sit to its left. |
-| Minimum tab width preset | Small (default), Medium, Large | Small uses the tab widths below. Medium lets tabs shrink to 112 px. Large keeps tabs at their uncrowded width of 232 px. Both wider presets are capped at the strip's available width. |
-| Tab width | 20 to 232 px | Tabs shrink until only the favicon is left, giving up their padding below 32 px, then the strip scrolls. A tab with a speaker, a microphone or a camera stops shrinking where its favicon still fits beside them and its ×: 75 px with a speaker, 72 px with the microphone or the camera, 89 px with a speaker and the microphone, 90 px with the microphone and the camera, 91 px with a speaker and the camera, and 107 px with all three. The other tabs share what is left. The active tab stops shrinking at 56 px, where its favicon and × still fit side by side. Any other tab too narrow for its favicon beside its × shows only the favicon. |
+| Inactive tab | Full height | Square corners, strip background and muted title. |
+| Hovered tab | Full height | The hover fill covers the block. The title brightens and the close button appears. |
+| Active tab | Full height | Square corners, toolbar background and a full-contrast title in the active window. |
+| Favicon and title | 16 px icon, 8 px gap | Center the pair within the tab. Long titles fade before the controls. A narrow tab can show just the favicon. |
+| Close button | 18 px hover square, 20 × 28 px hit area | The button appears on the left on hover when space permits. Reserve room for it so the title stays still. Media indicators stay on the right. |
+| Minimum tab width preset | Small (default), Medium, Large | Small allows 20 px, Medium reserves 112 px and Large reserves 232 px. The active tab needs at least 56 px. Media indicators can increase the minimum. |
+| Tab width | Flexible | Regular tabs share the space after pinned tiles. Distribute leftover pixels across tabs. Once the tabs reach their minimum widths, the strip scrolls. |
 | Pinned tab | 44 px wide | Favicon only, always first. While the tab plays audio or uses the microphone or the camera, those indicators take the favicon's place. With the camera and the speaker, the tab grows to 46 px to fit them, and with all three to 62 px. |
-| New tab (+) | 26 px button, 14 px glyph | Follows the last tab directly, 8 px after it (just clear of the active tab's foot), centered on the tab row; with few tabs it does not move to the end of the strip. Click area at least 32 px. |
-| Separators | 1 × 16 px | Between inactive tabs only, hidden next to hovered or active tabs |
+| New tab (+) | 26 px button, 14 px glyph | In the toolbar before All Tabs. Share and AirDrop precede it on macOS. |
+| Separators | 1 px wide | Full-height lines between adjacent blocks, including beside the current tab. |
 
 ### Toolbar
 
@@ -120,8 +118,8 @@ All sizes are in logical pixels.
 | Rest | No fill and no outline |
 | Hover | The hover fill of the other buttons on the chrome. White 12% in a private window. |
 | Menu open | The pressed fill of the other buttons on the chrome. White 16% in a private window. |
-| Clear space | 24 px from the traffic lights to the button. Then 6 px to the all-tabs button, and 24 px from that to the first tab's straight left edge (the active tab's foot reaches 8 px closer). On Windows and Linux the button comes first, with the same 6 and 24 px after it. |
-| All-tabs button | 28 × 26 px, 16 px card-stack glyph (a wide rounded card with two shorter lines stacked above it) in the `icon` color, no outline, with hover and pressed fills like other buttons. Always shown, in every tab layout, right after the Ladybird button. Opens the all-tabs panel (list with a filter field) directly below it, left-aligned to it. There is no separate overflow button at the end of the strip. |
+| Clear space | Leave 24 px between the traffic lights and the button. |
+| All-tabs button | A 28 × 26 px button with a 16 px card-stack icon. In horizontal mode it sits after New Tab. In vertical mode it follows the sidebar. It opens a searchable list of tabs. |
 | Purpose | Opens the Ladybird menu. It sits in the same place, right after the traffic lights, in every tab layout. |
 
 ### Sidebar (vertical tabs)
@@ -129,12 +127,12 @@ All sizes are in logical pixels.
 | Element | Size |
 |---|---|
 | Sidebar width | 236 px |
-| Tab rows | 30 px, 6 px radius. Selected: toolbar color with a soft shadow in light; white 15% fill only in dark and private, with no ring. The × on each row is dimmed at rest and at full opacity on the hovered and selected rows, as on a horizontal tab. |
+| Tab rows | 30 px, 6 px radius. Selected rows use the toolbar color with a soft shadow in light mode and a 15% white fill in dark and private modes, with no ring. The × sits to the left of the favicon. It is dimmed at rest and at full opacity on hovered and selected rows. |
 | Collapsed rail | 52 px. Tiles are 36 × 32 with the favicon centered. Badges sit on the favicon's corners, 18 px round on a toolbar-colored backing with a hairline ring: × top left (on hover only), speaker bottom right (while playing or muted), microphone bottom left and camera top right (while in use). The × and the speaker are buttons, and opposite corners keep them apart. The microphone and the camera are not buttons. The microphone sits 2 px from the speaker and touches the × while that shows on hover. The camera sits 2 px from the × and touches the speaker. |
 | Header | Traffic lights, Ladybird button, all tabs, then empty space, then the hide-sidebar toggle at the sidebar's right edge. With the sidebar collapsed, the toolbar starts the same way: traffic lights, Ladybird button, all tabs, show-sidebar toggle. |
 | Background | `sidebar` token: the strip color in light, the toolbar color in dark and private. The page must never sit directly against near-black chrome. |
 | Sidebar on the right | Only the sidebar moves: tab list, rail and the hide/show toggle, which sits at the sidebar's inner edge (facing the page). The traffic lights, Ladybird button and All tabs button stay top left, at the start of the toolbar row, exactly as in collapsed mode. Rail badges keep their corners (× top left, speaker bottom right). Dragging a tab out of the sidebar goes sideways toward the page. On Windows, the sidebar header holds the minimize, maximize and close buttons, with the toggle to their left. |
-| Everything in the sidebar | A third tab layout: no toolbar row; the page runs to the top of the window. The sidebar holds, top to bottom: the top row (traffic lights, Ladybird button, then back, forward and reload at the right end, 26 × 28 each so they fit), the full-width address field directly below it, 4 px down (domain only while idle; the full URL when focused), pinned tabs, the tab list and new tab, and a bottom bar with the sidebar toggle and All tabs on the left and Feedback and Downloads on the right. This is the one layout where All tabs and the toggle leave the top row. Same `sidebar` color and opaque chrome as the normal sidebar: no inset page card, no gradients, no translucency. The page meets the sidebar at the `divider` line. Focus alone never grows the field: it grows into the suggestions surface (see Suggestions) once there are rows to show, and Esc, Return or a click outside shrink it back. Collapsing the sidebar falls back to the normal collapsed layout (toolbar row plus rail), except that the sidebar toggle stays at the bottom left of the rail, in the same place as in the open sidebar. On Windows and Linux, nothing holds the minimize, maximize and close buttons here, so they stay out of sight: when the pointer comes within 10 px of the window's top edge above where they go, they slide down over the page's top right corner in the `sidebar` color, with the `divider` line along their two edges on the page. The corner stays square. They slide away 300 ms after the pointer leaves them, with 16 px of leeway. A drag that ends up in the corner doesn't reveal them. |
+| Everything in the sidebar | A third tab layout: no toolbar row; the page runs to the top of the window. The sidebar holds, top to bottom: the top row (traffic lights, Ladybird button, then back, forward and reload at the right end, 26 × 28 each so they fit), the full-width address field directly below it, 4 px down (domain only while idle; the full URL when focused), pinned tabs, the tab list and new tab, and a bottom bar with the sidebar toggle and All tabs on the left and Downloads on the right. This is the one layout where All tabs and the toggle leave the top row. Same `sidebar` color and opaque chrome as the normal sidebar: no inset page card, no gradients, no translucency. The page meets the sidebar at the `divider` line. Focus alone never grows the field: it grows into the suggestions surface (see Suggestions) once there are rows to show, and Esc, Return or a click outside shrink it back. Collapsing the sidebar falls back to the normal collapsed layout (toolbar row plus rail), except that the sidebar toggle stays at the bottom left of the rail, in the same place as in the open sidebar. On Windows and Linux, nothing holds the minimize, maximize and close buttons here, so they stay out of sight: when the pointer comes within 10 px of the window's top edge above where they go, they slide down over the page's top right corner in the `sidebar` color, with the `divider` line along their two edges on the page. The corner stays square. They slide away 300 ms after the pointer leaves them, with 16 px of leeway. A drag that ends up in the corner doesn't reveal them. |
 
 ### Popovers and pages
 
@@ -262,7 +260,7 @@ bluer, lighter lavender, and its dark surfaces carry less tint than other themes
 | `disabled` | `#5E566E` |
 | `field` | White 9% |
 | `hover` | White 7% (toolbar and sidebar) |
-| `strip-hover` | White 6% (background tabs, the + button and the All tabs button on the strip) |
+| `strip-hover` | White 6% on background tabs |
 | `separator` | `#4A3D63` |
 | `divider` | `#0F0A19` |
 
@@ -427,10 +425,10 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 
 | State | Look |
 |---|---|
-| Active | Joins the toolbar; title in full `text` color, weight 400 |
+| Active | The whole block uses the toolbar surface and a full-contrast title. |
 | Dragging | Stays in the strip with a Lift shadow, flat (no tilt), slides sideways only |
 | Loading | Accent ring (20 px, 1.5 px line) around the favicon, reaching only 2 px past the favicon slot so the title keeps about 6 px of room and nothing moves. The favicon shrinks to 10 px inside the ring so square icons never touch it. |
-| Playing audio / muted | 20 px speaker button left of the close slot, shown while the tab was heard in the last 3.5 s; click to mute. Muted keeps the struck speaker. In sidebar rows (13 px titles) the speaker is a 16 px glyph in a 22 px button, in the `icon` color, so it matches the × in weight. In the collapsed sidebar rail, its badge has a 13 px glyph and overlaps the favicon's corner by about 7 px. |
+| Playing audio / muted | The 20 px speaker button on the right appears while the tab plays audio and for 3.5 s afterward. Click to mute. Muted tabs keep the struck speaker. In sidebar rows (13 px titles) the speaker is a 16 px glyph in a 22 px button, in the `icon` color, so it matches the × in weight. In the collapsed sidebar rail, its badge has a 13 px glyph and overlaps the favicon's corner by about 7 px. |
 | Using the microphone | A 14 px microphone glyph left of the speaker, or in the speaker's slot without it, in the speaker's color, shown while the page holds a capture stream and for 3 s after, whether or not the stream carries sound. It is not a button: a click on it goes to the tab, and its tooltip says "Using your microphone". In sidebar rows it is a 16 px glyph like the speaker. A tab too narrow for the speaker beside the microphone and the camera shows only those two, so it never hides which tabs use them. |
 | Using the camera | A 14 px camera glyph left of the microphone, or where the microphone would be without it, shown while the page holds a camera capture stream and for 3 s after. Its glyph runs nearly to the sides of its box, so it stands 4 px from the microphone, or 2 px from the speaker without one, to leave the same 7 px between their shapes as between the microphone's and the speaker's. Otherwise like the microphone, with the tooltip "Using your camera". |
 | Needs attention | A 7 px accent dot on the favicon's corner; clears on visit |
@@ -442,6 +440,7 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 | State | Look |
 |---|---|
 | Idle | Registrable domain in `text`, the rest of the URL in `muted` |
+| Show only the domain in the address bar | Optional under Settings → Appearance. Web addresses show the host and any nonstandard port while idle. The narrow sidebar always uses this display. Clicking the field or focusing it from the keyboard reveals the full address. |
 | Hover | Fill deepens to black 11% |
 | Focused | White fill, focus ring, full URL selected |
 | Typing | Inline completion only from addresses the person typed before |
@@ -504,22 +503,10 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 - Downloads are also in the Ladybird menu. The Ladybird button itself never shows download
   state.
 
-### Feedback (alpha and nightly builds)
+### Feedback
 
-- A Feedback button at the right end of the toolbar, after the star and Downloads: 32 × 28,
-  speech bubble with an exclamation mark, tooltip "Send feedback". Shown in alpha and nightly builds only,
-  can be hidden in Settings → Feedback, and removed for release.
-- A small amber dot (`#D9800F` light, `#F2A33A` dark, 7 px with a 2 px toolbar-colored ring)
-  appears on it while crash reports are waiting. Not the icon color (it fuses with the glyph),
-  not the accent, not green (green means an update is ready), no count.
-- Clicking it opens a panel directly below it, right-aligned to it:
-  1. Report a problem with this site (the site report flow, prefilled with the address):
-     only on a website
-  2. Report a bug: opens GitHub's new-issue page in a new tab, prefilled with version, OS
-     and build where possible, and with whether the sandbox or GPU painting is off
-  3. Crash reports, "2 to review": only while reports are waiting; opens the review page.
-     The same amber dot as on the button sits just before "2 to review", so the label
-     stays aligned with the rows above it
+Help → Send Feedback offers Report Website Issue… for the current website and Report a Bug…
+for browser issues. When crash reports are waiting, the menu also shows how many need review.
 
 ### Crash reports
 
@@ -528,12 +515,8 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
   - Never send: nothing is kept at all; no dot, no list, no files on disk.
 - Crash reports live only in Settings → Feedback, not also under Privacy. Below the choice,
   while reports are waiting: "17 reports waiting" with a Review reports button.
-- If the Feedback button is hidden and the mode is Ask me, reports are still kept, and
-  Settings → Feedback is the only place they surface. No other reminder appears.
-- After the alpha, the Feedback button and its switch go away; the Feedback section stays,
-  with the crash reports setting, so it doesn't move between versions.
-- A helper process that crashes and recovers on its own (GPU, network) shows no UI. The
-  report is saved locally and waits behind the Feedback button.
+- With Ask me selected, a helper process that crashes and recovers on its own leaves
+  a report in the review list without interrupting browsing.
 - A crash the person saw (a tab's content) gets "Send crash report" next to Reload on the
   crashed-tab page. Left unanswered, its report waits in the list like any other.
 - A tab crash's website is saved on this computer next to its report, never inside it, and
@@ -543,7 +526,7 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
   default.
 - Never a popup, and never anything at startup about earlier sessions.
 - If repeated crashes make Ladybird change behavior (for example, falling back to software
-  rendering), say so once, in the Feedback panel.
+  rendering), say so once in Settings → Feedback.
 - Unsent reports delete themselves after 30 days. At most 100 wait at once; the oldest go first.
 - The review page (about:crashes) is a list, not one report at a time:
   - Title "Crash reports" with a muted "17 not sent"; Delete all and Send all at the top right.
@@ -604,8 +587,8 @@ sandbox one when both show: "Pages are painted on the CPU, which can be slow."
   4. Zoom (− 100% +), Find in Page…
   5. Settings, Inspect ▸, Help ▸ (Send Feedback ▸, About Ladybird), then Quit on Linux
      and Windows only. macOS has Quit in the app menu, so the Ladybird menu leaves it out.
-     Send Feedback holds the rows of the Feedback panel: Report Website Issue…, Report a
-     Bug…, and Crash Reports (2 to Review) while reports are waiting.
+     Send Feedback offers Report Website Issue…, Report a Bug…, and Crash Reports (2 to Review)
+     while reports are waiting.
 - One right edge: shortcuts are right-aligned, submenu chevrons and the zoom control end at
   the same 10 px inset as the shortcuts.
 - Zoom: `ctl`-filled − and + buttons, 28×22; the percentage between them is a borderless
@@ -713,7 +696,6 @@ white). The tab is titled "New Tab", and the address field never shows "about:ne
 | Site settings icon | The two slider knobs slide past each other while the panel is open, 240 ms |
 | Star | The fill pops in (100 → 112 → 100%) when bookmarking; removing just fades the fill |
 | Downloads | The arrow drops in from 4 px above when the button appears; bobs 2 px once when a download finishes |
-| Feedback | The waiting-reports dot scales in (0 → 100%, base, enter) when the first report is saved. Later reports while the dot is showing change nothing, and the icon itself never moves, so a crash loop can't animate the toolbar. |
 | New tab (+) | No motion. The new tab appearing is the feedback. |
 | Ladybird button | No motion. Only its fill changes on hover, press and while the menu is open. |
 
@@ -753,7 +735,7 @@ zoom chip, drag and drop) is on the canvas's motion spec board.
 |---|---|
 | Tooltips | After 500 ms of hover. Once one has shown, neighbouring tooltips appear at once for the next 1.5 s. |
 | Tab close | A tab too narrow for both its favicon and its × shows only its favicon, and once selected, its × in the favicon's place. Middle-click anywhere on a tab closes it. In the collapsed sidebar rail the × stays a hover badge, so favicons aren't covered. |
-| Width lock | After closing a tab by clicking, tab widths stay fixed until the pointer leaves the strip, plus 300 ms, so the next × lands under the cursor. |
+| Opening and closing | Adjacent blocks resize together, keeping their shared edges aligned. |
 | Dragging tabs | Starts after 4 px. The tab stays in the strip and slides along it until pulled 40 px away (up or down; sideways out of the sidebar in vertical mode), then comes loose as a window preview. Esc cancels. |
 | Dropping | A link, URL or file dropped on the strip opens a new tab at the marker; on the bookmarks bar it becomes a bookmark; on the page, the page decides. |
 | Swiping | Two-finger horizontal swipe goes back or forward. Commits past 30% of the width or on a fast flick. |

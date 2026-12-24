@@ -7,7 +7,6 @@
 #include <AK/JsonArray.h>
 #include <AK/Platform.h>
 #include <AK/Utf16String.h>
-#include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibCore/Promise.h>
@@ -53,8 +52,6 @@ static bool should_show_config_variable(ConfigVariableID id)
     // NB: The Debug menu has the toggle for this one.
     if (id == ConfigVariableID::ShowTabPerformanceMonitor)
         return false;
-    if (id == ConfigVariableID::ShowFeedbackButton)
-        return !BROWSER_IS_FINAL_RELEASE;
     if (id == ConfigVariableID::UseClientSideWindowDecorations)
         return Application::the().supports_client_side_window_decorations();
     if (id == ConfigVariableID::VerticalTabsHoverExpandDelay || id == ConfigVariableID::VerticalTabsHoverExpandAnimationDuration)

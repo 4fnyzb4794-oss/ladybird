@@ -25,7 +25,6 @@ public:
 
     // The part of the button its tile covers, which popovers hang from.
     QRect tile_rect() const;
-    void set_tile_vertical_offset(int);
 
 private:
     virtual void paintEvent(QPaintEvent*) override;
@@ -37,7 +36,6 @@ private:
 
     WebView::IsPrivate m_is_private;
     bool m_has_keyboard_focus { false };
-    int m_tile_vertical_offset { 0 };
 };
 
 }

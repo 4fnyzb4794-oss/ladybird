@@ -5,6 +5,7 @@ If you have any questions that are not answered here or in the [FAQ](FAQ.md), yo
 
 ## Building and Running
 * [Build Instructions](BuildInstructionsLadybird.md)
+* [Importing passwords on macOS](PasswordImport.md)
 * [Advanced Build Instructions](AdvancedBuildInstructions.md)
 * [Troubleshooting](Troubleshooting.md)
 * [Testing](Testing.md)

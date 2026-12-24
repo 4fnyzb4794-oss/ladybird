@@ -7,6 +7,7 @@
 #include "../../LibWebView/PageServer.h"
 #include "BrowserTest.h"
 #include <AK/AnyOf.h>
+#include <AK/ScopeGuard.h>
 #include <AK/TemporaryChange.h>
 #include <Hub/LaunchArguments.h>
 #include <LibCore/Promise.h>
@@ -19,6 +20,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/Bookmarks.h>
+#include <UI/Qt/BookmarksBar.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
@@ -414,6 +416,57 @@ TEST_CASE(second_launch_from_dock)
 }
 #endif
 
+#if defined(AK_OS_MACOS)
+TEST_CASE(page_sharing_follows_the_selected_tab_and_its_navigation)
+{
+    Test::PageServer server([](StringView) { return Test::PageResponse { .body = "<title>Page to share</title>"sv }; });
+    auto& window = Application::the().new_window({ URL::about_blank(), URL::about_blank() });
+    window.activate_tab(0);
+    auto* share = window.findChild<QToolButton*>("LadybirdShareButton");
+    auto* air_drop = window.findChild<QToolButton*>("LadybirdAirDropButton");
+    VERIFY(share && air_drop);
+    EXPECT(!share->isEnabled() && !air_drop->isEnabled());
+    window.view().load(server.url("127.0.0.1"sv, "/page"sv));
+    VERIFY(QTest::qWaitFor([&] { return share->isEnabled() && air_drop->isEnabled(); }));
+
+    window.activate_tab(1);
+    EXPECT(!share->isEnabled() && !air_drop->isEnabled());
+    window.activate_tab(0);
+    EXPECT(share->isEnabled() && air_drop->isEnabled());
+    window.view().load(URL::about_blank());
+    EXPECT(QTest::qWaitFor([&] { return !share->isEnabled() && !air_drop->isEnabled(); }));
+}
+#endif
+
+TEST_CASE(domain_only_setting_follows_tab_switches_without_changing_navigation)
+{
+    auto& settings = Application::settings();
+    auto original = settings.appearance();
+    ScopeGuard restore_appearance = [&] { settings.set_appearance(original); };
+    Test::PageServer server([](StringView) { return Test::PageResponse { .body = "<title>Address display</title>"sv }; });
+    auto first = server.url("127.0.0.1"sv, "/first?q=test#section"sv);
+    auto second = server.url("127.0.0.1"sv, "/second"sv);
+    auto host = qformatted("127.0.0.1:{}", *first.port());
+    auto& window = Application::the().new_window({ first, second });
+    auto address = [&] { return window.current_tab()->location_edit().text(); };
+    window.activate_tab(0);
+    window.view().setFocus();
+    // The field can display the pending URL before the page commits the navigation.
+    VERIFY(QTest::qWaitFor([&] { return window.current_tab()->url() == first && address() == host + "/first?q=test#section"; }));
+
+    auto appearance = original;
+    appearance.show_domain_only = true;
+    settings.set_appearance(appearance);
+    EXPECT(address() == host);
+    EXPECT(window.current_tab()->url() == first);
+    window.activate_tab(1);
+    EXPECT(QTest::qWaitFor([&] { return address() == host && window.current_tab()->url() == second; }));
+    settings.set_appearance(original);
+    EXPECT(address() == host + "/second");
+    window.activate_tab(0);
+    EXPECT(address() == host + "/first?q=test#section");
+}
+
 TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)
 {
     auto& window = Application::the().new_window({ URL::about_blank(), URL::about_blank() });
@@ -732,6 +785,118 @@ TEST_CASE(menu_for_several_bookmarks_also_opens_the_ones_in_folders)
     EXPECT_EQ(window.tab_count(), 2);
 
     store.remove_items(Array { folder, empty_folder });
+}
+
+TEST_CASE(bookmarks_bar_centers_items_after_resizing)
+{
+    QWidget parent;
+    BookmarksBar bar(&parent);
+    bar.clear();
+    auto* first = bar.addAction("First");
+    auto* last = bar.addAction("Last");
+    bar.widgetForAction(first)->setFixedWidth(70);
+    bar.widgetForAction(last)->setFixedWidth(110);
+    auto height = bar.sizeHint().height();
+    bar.resize(500, height);
+    bar.show();
+    parent.show();
+
+    auto centered = [&] {
+        auto bounds = bar.actionGeometry(first).united(bar.actionGeometry(last));
+        return bar.widgetForAction(last)->isVisible() && bounds.center().x() == bar.rect().center().x();
+    };
+    EXPECT(QTest::qWaitFor(centered));
+    bar.resize(150, height);
+    EXPECT(QTest::qWaitFor([&] { return bar.overflow_menu() && bar.overflow_menu()->actions().contains(last); }));
+    bar.resize(401, height);
+    EXPECT(QTest::qWaitFor(centered));
+    EXPECT_EQ(bar.actionAt(bar.actionGeometry(first).center()), first);
+}
+
+TEST_CASE(horizontal_tabs_follow_the_toolbar_and_bookmarks_bar)
+{
+    auto original_appearance = Application::settings().appearance();
+    ScopeGuard restore_appearance = [&] { Application::settings().set_appearance(original_appearance); };
+    Application::settings().set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::Always });
+    auto& window = Application::the().new_window({ URL::about_blank(), URL::about_blank(), URL::about_blank(), URL::about_blank() });
+    window.resize(1291, 680);
+    auto& widget = window.tab_widget();
+    auto& bar = *widget.tab_bar();
+    auto& bookmarks = window.bookmarks_bar();
+    auto bounds = [&](QWidget& child) { return QRect(child.mapTo(&window, QPoint {}), child.size()); };
+    auto ordered = [&] {
+        return bar.isVisible() && bookmarks.isVisible()
+            && bounds(window.toolbar()).bottom() < bounds(bookmarks).top()
+            && bounds(bookmarks).bottom() + 1 == bounds(bar).top()
+            && bounds(bar).bottom() < bounds(window.view()).top()
+            && bar.width() == widget.width()
+            && bar.tabRect(bar.count() - 1).right() + 1 == bar.width();
+    };
+    VERIFY(QTest::qWaitFor(ordered));
+    auto check_buttons = [&] {
+        EXPECT(window.ladybird_button().isVisible());
+        auto previous_right = bounds(window.ladybird_button()).right();
+        for (auto name : {
+#if defined(AK_OS_MACOS)
+                 "LadybirdShareButton", "LadybirdAirDropButton",
+#endif
+                 "LadybirdNewTabButton", "LadybirdAllTabsButton" }) {
+            auto* button = window.findChild<QToolButton*>(name);
+            VERIFY(button);
+            EXPECT(button->isVisible());
+            EXPECT(button->width() >= 28 && button->height() >= 26);
+            EXPECT(bounds(window.toolbar()).contains(bounds(*button)));
+            EXPECT(bounds(*button).left() > previous_right);
+            previous_right = bounds(*button).right();
+        }
+    };
+    check_buttons();
+
+    auto* pinned = window.tab_at(0);
+    window.pin_tab(*pinned);
+    EXPECT(QTest::qWaitFor([&] { return bar.tabRect(0).width() == 44 && ordered(); }));
+    EXPECT(abs(bar.tabRect(1).width() - bar.tabRect(3).width()) <= 1);
+    window.unpin_tab(*pinned);
+    EXPECT(QTest::qWaitFor([&] { return abs(bar.tabRect(0).width() - bar.tabRect(3).width()) <= 1 && ordered(); }));
+
+    for (auto side : { WebView::VerticalTabsPosition::Left, WebView::VerticalTabsPosition::Right }) {
+        widget.set_vertical_tabs_position(side);
+        widget.set_vertical_tabs_enabled(true);
+        EXPECT(QTest::qWaitFor([&] { return bar.isVisible() && bar.width() < widget.width() && bar.tab_layout() != TabLayout::Horizontal; }));
+        widget.set_vertical_tabs_enabled(false);
+        VERIFY(QTest::qWaitFor(ordered));
+        check_buttons();
+    }
+
+    auto bookmarks_top = bounds(bookmarks).top();
+    Application::settings().set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::Never });
+    EXPECT(QTest::qWaitFor([&] { return !bookmarks.isVisible() && bounds(bar).top() == bookmarks_top; }));
+    Application::settings().set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::Always });
+    EXPECT(QTest::qWaitFor(ordered));
+}
+
+TEST_CASE(horizontal_tabs_open_from_the_toolbar_and_close_on_hover)
+{
+    auto& window = Application::the().new_window({ URL::about_blank(), URL::about_blank() });
+    auto& bar = *window.tab_widget().tab_bar();
+    auto* new_tab = window.toolbar().findChild<QToolButton*>("LadybirdNewTabButton");
+    VERIFY(new_tab && new_tab->isVisible());
+    new_tab->click();
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 3; }));
+    auto index = bar.currentIndex();
+    auto* close = bar.tab_close_button(index);
+    VERIFY(close);
+    auto position = bar.tabRect(index).center();
+    QMouseEvent hover(QEvent::MouseMove, position, bar.mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&bar, &hover);
+    VERIFY(QTest::qWaitFor([&] { return close->isVisible(); }));
+    EXPECT(bar.tabRect(index).contains(close->geometry()));
+    for (int other = 0; other < bar.count(); ++other) {
+        if (other != index)
+            EXPECT(!bar.tab_close_button(other)->isVisible());
+    }
+    close->click();
+    EXPECT(QTest::qWaitFor([&] { return window.tab_count() == 2 && bar.tabRect(1).right() + 1 == bar.width(); }));
 }
 
 TEST_CASE(middle_click_opens_a_bookmark_in_the_clicked_window)

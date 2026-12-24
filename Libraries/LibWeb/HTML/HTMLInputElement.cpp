@@ -42,6 +42,7 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -64,6 +65,7 @@
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
+#include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::HTML {
 
@@ -526,6 +528,101 @@ WebIDL::ExceptionOr<void> HTMLInputElement::set_value(Utf16View value)
     if (!DOM::RustFFI::rust_html_input_set_value(this, Utf16String::from_utf16(value).into_raw()))
         return WebIDL::InvalidStateError::create("Setting value of input type file to non-empty string"_utf16);
     return {};
+}
+
+static bool has_autocomplete_token(HTMLElement const& field, StringView token)
+{
+    auto autocomplete = Infra::strip_and_collapse_whitespace(field.get_attribute_value(AttributeNames::autocomplete));
+    for (auto part : autocomplete.utf16_view().split_view(u' ', SplitBehavior::Nothing)) {
+        if (part.equals_ignoring_ascii_case(token))
+            return true;
+    }
+    return false;
+}
+
+bool HTMLInputElement::can_fill_login() const
+{
+    if (type_state() != TypeAttributeState::Password || !is_mutable() || is_inert() || !is_focusable())
+        return false;
+    auto const& document = this->document();
+    auto navigable = document.navigable();
+    if (!navigable || !navigable->is_top_level_traversable() || !document.is_fully_active() || document.visibility_state() != VisibilityState::Visible)
+        return false;
+    if (document.url().scheme() != "https"sv || !document.origin().is_same_origin(document.url().origin()))
+        return false;
+    if (has_autocomplete_token(*this, "new-password"sv) || has_autocomplete_token(*this, "one-time-code"sv) || has_autocomplete_token(*this, "off"sv))
+        return false;
+
+    auto* owner = form();
+    if (!owner)
+        return true;
+    auto is_safe_action = [&](Utf16String const& action) {
+        if (action.is_empty())
+            return true;
+        auto target = document.encoding_parse_url(action.utf16_view());
+        return target.has_value() && target->scheme() == "https"sv && !target->includes_credentials() && document.origin().is_same_origin(target->origin());
+    };
+    if (has_autocomplete_token(*owner, "off"sv) || !is_safe_action(owner->get_attribute_value(AttributeNames::action)))
+        return false;
+    // A submit button can override the form's action, even if it lives outside the form.
+    for (auto const& node : form_associated_elements_in_tree_order(*owner)) {
+        if (auto* element = as_if<DOM::Element>(node.ptr()); element && element->has_attribute(AttributeNames::formaction)) {
+            if (!is_safe_action(element->get_attribute_value(AttributeNames::formaction)))
+                return false;
+        }
+    }
+    return true;
+}
+
+static HTMLInputElement* username_field_for(HTMLInputElement& password)
+{
+    auto* form = password.form();
+    if (!form)
+        return nullptr;
+
+    // Prefer a field marked as the username. Without hints, only use an unambiguous preceding field.
+    HTMLInputElement* candidate = nullptr;
+    bool ambiguous = false;
+    for (auto const& node : form_associated_elements_in_tree_order(*form)) {
+        auto* field = as_if<HTMLInputElement>(node.ptr());
+        if (field == &password)
+            break;
+        if (!field || !field->is_mutable() || field->is_inert() || !field->is_focusable())
+            continue;
+        if (field->type_state() != HTMLInputElement::TypeAttributeState::Text && field->type_state() != HTMLInputElement::TypeAttributeState::Email)
+            continue;
+        if (has_autocomplete_token(*field, "username"sv))
+            return field;
+        if (field->has_attribute(AttributeNames::autocomplete) && !has_autocomplete_token(*field, "on"sv) && !has_autocomplete_token(*field, "email"sv))
+            continue;
+        if (candidate)
+            ambiguous = true;
+        candidate = field;
+    }
+    return ambiguous ? nullptr : candidate;
+}
+
+void HTMLInputElement::fill_login(Utf16String const& username, Utf16String const& password)
+{
+    if (!can_fill_login() || password.is_empty())
+        return;
+
+    // Set both values before running any page script. An input listener could replace the password field or
+    // change its type. Neither the password nor the username belongs in the event data.
+    auto* user = username_field_for(*this);
+    bool update_user = user && user->value() != username;
+    if (update_user)
+        MUST(user->set_value(username.utf16_view()));
+    MUST(set_value(password.utf16_view()));
+    auto notify = [](HTMLInputElement& input) {
+        will_fire_user_edit_input_event(&input, true);
+        input.dispatch_event(create_event_for_element(input, EventNames::input, { .bubbles = true, .composed = true }));
+        input.dispatch_event(create_event_for_element(input, EventNames::change, { .bubbles = true }));
+    };
+    if (update_user)
+        notify(*user);
+    if (is_connected() && document().is_fully_active())
+        notify(*this);
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-placeholder

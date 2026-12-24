@@ -108,6 +108,13 @@ QIcon favicon_from_png(ReadonlyBytes favicon_png, int logical_size)
     return icon;
 }
 
+static void tint_pixmap(QPixmap& pixmap, QColor const& color)
+{
+    QPainter painter(&pixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(pixmap.rect(), color);
+}
+
 // Draws an icon in a single color, as it draws for each size and device pixel ratio.
 class RecoloredIconEngine : public QIconEngine {
 public:
@@ -127,9 +134,7 @@ public:
     virtual QPixmap scaledPixmap(QSize const& size, QIcon::Mode mode, QIcon::State state, qreal scale) override
     {
         auto pixmap = m_icon.pixmap(size, scale, mode, state);
-        QPainter painter(&pixmap);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(pixmap.rect(), m_color);
+        tint_pixmap(pixmap, m_color);
         return pixmap;
     }
 
@@ -416,10 +421,12 @@ static constexpr auto COMPOSITOR_ICON_PATH = "M5.5 6.5h9v7h-9zM5.5 9.5h-4v-7h9v4
 static constexpr auto HUB_ICON_PATH = "M7.5 5.5a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM7.5 1.5a1 1 0 1 1 0 2a1 1 0 1 1 0-2zM7.5 11.5a1 1 0 1 1 0 2a1 1 0 1 1 0-2zM2.5 6.5a1 1 0 1 1 0 2a1 1 0 1 1 0-2zM12.5 6.5a1 1 0 1 1 0 2a1 1 0 1 1 0-2zM7.5 3.5v2M7.5 9.5v2M3.5 7.5h2M9.5 7.5h2"sv;
 static constexpr auto IMAGE_ICON_PATH = "M2.5 2.5h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM1.5 11.5l3.5-3.5 5.5 5.5M9.5 9.5l2-2 3 3M10.5 5.5v.01"sv;
 static constexpr auto FOLDER_ICON_PATH = "M2.5 2.5h3l2 2h6a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"sv;
-static constexpr auto FEEDBACK_ICON_PATH = "M4 1.5h7a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5H7l-2.5 2.5v-2.5H4a2.5 2.5 0 0 1-2.5-2.5V4a2.5 2.5 0 0 1 2.5-2.5zM7.5 4.25v1.6M7.5 8.75v.01"sv;
 // A puzzle piece, with a knob on its top and its right.
 static constexpr auto EXTENSIONS_ICON_PATH = "M2.5 4.5h3a1.5 1.5 0 1 1 3 0h3v3a1.5 1.5 0 1 1 0 3v3h-9z"sv;
 static constexpr auto EXTERNAL_LINK_ICON_PATH = "M6.5 2.5h-3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3M9.5 1.5h4v4M13.5 1.5l-6 6"sv;
+// The filled contours of square.and.arrow.up.svg, without the source color or opacity.
+static constexpr auto SHARE_ICON_PATH = "M17.3278 11.8562L17.3278 19.3736C17.3278 21.994 15.864 23.4599 13.2415 23.4599L4.08428 23.4599C1.46386 23.4599 0 21.994 0 19.3736L0 11.8562C0 9.23577 1.46386 7.78226 4.08428 7.78226L6.04978 7.78226L6.04978 9.35085L4.08217 9.35085C2.47712 9.35085 1.57069 10.2594 1.57069 11.8541L1.57069 19.3757C1.57069 20.9828 2.47712 21.8892 4.08217 21.8892L13.2415 21.8892C14.8507 21.8892 15.7572 20.9828 15.7572 19.3757L15.7572 11.8541C15.7572 10.2594 14.8507 9.35085 13.2415 9.35085L11.2677 9.35085L11.2677 7.78226L13.2415 7.78226C15.864 7.78226 17.3278 9.23577 17.3278 11.8562Z"
+                                        "M5.34816 6.08717C5.53467 6.08717 5.75224 6.0105 5.88489 5.85715L7.39889 4.24788L8.65875 2.90522L9.92474 4.24788L11.4305 5.85715C11.5735 6.0105 11.7704 6.08717 11.9672 6.08717C12.3671 6.08717 12.6759 5.80117 12.6759 5.40745C12.6759 5.19199 12.5889 5.03864 12.4459 4.88529L9.22442 1.78593C9.02967 1.59118 8.86596 1.52486 8.65875 1.52486C8.46188 1.52486 8.29607 1.59118 8.09308 1.78593L4.87987 4.88529C4.72652 5.03864 4.64984 5.19199 4.64984 5.40745C4.64984 5.80117 4.94408 6.08717 5.34816 6.08717ZM8.65875 15.8165C9.08353 15.8165 9.4441 15.4684 9.4441 15.0622L9.4441 5.12739L9.31778 2.50345C9.29708 2.14288 9.01932 1.84442 8.65875 1.84442C8.30642 1.84442 8.03077 2.14288 8.01007 2.50345L7.88375 5.12739L7.88375 15.0622C7.88375 15.4684 8.24432 15.8165 8.65875 15.8165Z"sv;
 
 // The window controls of Windows and Linux are drawn on a 10 px box in the middle of the icon.
 static constexpr auto WINDOW_MINIMIZE_ICON_PATH = "M3.5 8.5h9"sv;
@@ -452,6 +459,10 @@ static StringView chrome_icon_path(ChromeIcon icon)
         return NEW_TAB_ICON_PATH;
     case ChromeIcon::AllTabs:
         return ALL_TABS_ICON_PATH;
+    case ChromeIcon::Share:
+        return SHARE_ICON_PATH;
+    case ChromeIcon::AirDrop:
+        return {}; // AirDrop uses the size-specific masks from AirDrop.icns.
     case ChromeIcon::Stop:
     case ChromeIcon::Close:
     case ChromeIcon::TabClose:
@@ -516,8 +527,6 @@ static StringView chrome_icon_path(ChromeIcon icon)
         return WARNING_ICON_PATH;
     case ChromeIcon::Pause:
         return PAUSE_ICON_PATH;
-    case ChromeIcon::Feedback:
-        return FEEDBACK_ICON_PATH;
     case ChromeIcon::Extensions:
         return EXTENSIONS_ICON_PATH;
     case ChromeIcon::ExternalLink:
@@ -862,7 +871,6 @@ static QPainterPath icon_outline(QPainterPath const& path, int stroke_width)
     return outline;
 }
 
-// The icon is drawn from its vector at the size and device pixel ratio it is shown at, never scaled from a picture.
 // Draws an icon from the outline of its lines, which it is given in pixels of the screen for the scale of the icon,
 // the width of its lines and the size of its canvas. A margin around the canvas leaves room for lines that move past
 // its edges.
@@ -907,7 +915,29 @@ static QPixmap create_chrome_icon_pixmap(QColor color, qreal device_pixel_ratio,
 
 static QPixmap create_chrome_icon_pixmap(ChromeIcon icon, QPainterPath const& path, QColor color, qreal device_pixel_ratio, int logical_size)
 {
+    if (icon == ChromeIcon::AirDrop) {
+        // AirDrop.icns has fewer rings at small sizes. Use the 16 pt artwork at 1x and 2x and the 32 pt
+        // Retina artwork for larger requests. Only the alpha channel supplies the shape.
+        auto size = physical_size_for_device_pixel_ratio({ logical_size, logical_size }, device_pixel_ratio);
+        auto mask_size = size.width() <= 16 ? 16 : (size.width() <= 32 ? 32 : 64);
+        QPixmap mask(QStringLiteral(":/icons/airdrop-%1.png").arg(mask_size));
+        auto pixmap = mask.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        tint_pixmap(pixmap, color);
+        pixmap.setDevicePixelRatio(device_pixel_ratio);
+        return pixmap;
+    }
+
     return create_chrome_icon_pixmap(color, device_pixel_ratio, logical_size, [&](qreal scale, int stroke_width, int canvas_size) {
+        if (icon == ChromeIcon::Share) {
+            // Center the visible artwork, ignoring the SVG's extra baseline padding.
+            auto bounds = path.boundingRect();
+            auto fit = 15 * scale / bounds.height();
+            QTransform transform;
+            transform.translate(canvas_size / 2.0, canvas_size / 2.0);
+            transform.scale(fit, fit);
+            transform.translate(-bounds.center().x(), -bounds.center().y());
+            return transform.map(path);
+        }
         auto fitted_path = fit_icon_path_to_pixels(path, scale, stroke_width, canvas_size);
         auto outline = icon_outline(fitted_path, stroke_width);
         if (icon == ChromeIcon::StarFilled)
@@ -916,7 +946,7 @@ static QPixmap create_chrome_icon_pixmap(ChromeIcon icon, QPainterPath const& pa
     });
 }
 
-// Draws a chrome icon from its vector for each size and device pixel ratio it is asked for.
+// Draws a chrome icon for each size and device pixel ratio it is asked for.
 class ChromeIconEngine : public QIconEngine {
 public:
     AK_ALLOC_WITH_KMALLOC;

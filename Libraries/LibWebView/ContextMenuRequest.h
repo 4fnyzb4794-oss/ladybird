@@ -49,6 +49,7 @@ struct ContextMenuRequest {
     Gfx::IntPoint widget_position;
 
     bool is_editable { false };
+    Optional<String> login_origin;
     Optional<String> selected_text;
     Optional<DictionaryLookup> dictionary_lookup;
     Gfx::IntPoint dictionary_lookup_position;

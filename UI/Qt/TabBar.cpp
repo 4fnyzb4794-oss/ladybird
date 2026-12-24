@@ -30,6 +30,7 @@
 #include <UI/Qt/SessionStore.h>
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
+#    include <UI/Qt/PageSharingMac.h>
 #endif
 #include <UI/Qt/HiddenPageSizing.h>
 #include <UI/Qt/Menu.h>
@@ -57,6 +58,7 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QEasingCurve>
+#include <QEnterEvent>
 #include <QEvent>
 #include <QFontMetrics>
 #include <QGraphicsDropShadowEffect>
@@ -92,27 +94,12 @@
 namespace Ladybird {
 
 static constexpr auto LADYBIRD_TAB_MIME_TYPE = "application/x-ladybird-tab";
-static constexpr int HORIZONTAL_TAB_STRIP_HEIGHT = 35;
-// Horizontal tabs reach the bottom of the strip, where the selected tab joins the toolbar below it. What belongs to the
-// tabs, such as their contents and the new tab button, is centered on the middle of the selected tab, 20 px down the
-// strip. What belongs to the window, such as the window controls and the Ladybird button, is centered on the traffic
-// lights' line, 18 px down the strip.
-static constexpr int HORIZONTAL_TAB_HEIGHT = HORIZONTAL_TAB_STRIP_HEIGHT;
-static constexpr int HORIZONTAL_TAB_TOP_INSET = 1;
-// NB: This is where the 12 px traffic lights are centered, at their inset from the window's top.
-static constexpr int HORIZONTAL_WINDOW_ITEM_CENTER = 18;
-// The window controls sit at the bottom of the strip, centered on the window items' line.
-static constexpr int HORIZONTAL_WINDOW_CONTROL_HEIGHT = 2 * (HORIZONTAL_TAB_STRIP_HEIGHT - HORIZONTAL_WINDOW_ITEM_CENTER);
-// The first item on the strip is as far from the window's edge as the traffic lights are from its corner on macOS.
-static constexpr int HORIZONTAL_TAB_STRIP_LEADING_MARGIN = use_native_macos_window_controls() ? NATIVE_MACOS_WINDOW_CONTROLS_INSET : 13;
-// The window controls run to the window's edge.
-static constexpr int HORIZONTAL_TAB_STRIP_TRAILING_MARGIN = use_native_macos_window_controls() ? 8 : 0;
+static constexpr int HORIZONTAL_TAB_HEIGHT = 30;
+static constexpr int SIDEBAR_WINDOW_CONTROL_SIZE = 34;
 static constexpr int HORIZONTAL_TAB_FAVICON_ONLY_WIDTH = 20;
 static constexpr int HORIZONTAL_TAB_PADDED_MIN_WIDTH = 32;
 // One notch of the mouse wheel scrolls the horizontal strip this far.
 static constexpr int HORIZONTAL_TAB_STRIP_WHEEL_SCROLL_STEP = 112;
-// After the pointer leaves the tab bar, the tabs keep their locked widths for this long.
-static constexpr int TAB_WIDTH_UNLOCK_DELAY_MS = 300;
 static constexpr qreal ATTENTION_DOT_RADIUS = 3.5;
 // A tab that hasn't loaded, such as one discarded to save memory, loads its page once it's selected.
 static constexpr qreal UNLOADED_TAB_FAVICON_OPACITY = 0.5;
@@ -120,10 +107,9 @@ static constexpr qreal UNLOADED_TAB_FAVICON_OPACITY = 0.5;
 static constexpr int HORIZONTAL_TAB_STRIP_FADE_WIDTH = 28;
 // Below this content width, a horizontal tab shows its favicon alone.
 static constexpr int HORIZONTAL_TAB_MIN_CONTENT_WIDTH_FOR_TITLE = 48;
-static constexpr int HORIZONTAL_TAB_MAX_WIDTH = 232;
 static constexpr int HORIZONTAL_TAB_MIN_WIDTH_SMALL = HORIZONTAL_TAB_FAVICON_ONLY_WIDTH;
 static constexpr int HORIZONTAL_TAB_MIN_WIDTH_MEDIUM = 112;
-static constexpr int HORIZONTAL_TAB_MIN_WIDTH_LARGE = HORIZONTAL_TAB_MAX_WIDTH;
+static constexpr int HORIZONTAL_TAB_MIN_WIDTH_LARGE = 232;
 // A pinned tab's tile shows only its favicon. In the sidebar, the tiles sit in a grid of this many columns.
 static constexpr int PINNED_TAB_COLUMNS = 4;
 static constexpr int HORIZONTAL_PINNED_TAB_WIDTH = 44;
@@ -172,18 +158,7 @@ static constexpr int SIDEBAR_TOOLBAR_TABS_GAP = 4;
 // the sidebar's own fade in at its end. Closing the sidebar plays this backwards.
 static constexpr int TOOLBAR_ROW_FADE_DURATION = 80;
 static constexpr int SIDEBAR_CONTENTS_FADE_DURATION = 120;
-// A horizontal tab's card holds its contents. It is inset from the tab on every side.
-static constexpr qreal HORIZONTAL_TAB_CARD_SHAPE_HORIZONTAL_INSET = 3;
-// NB: The card is as low in the tab as the selected tab's body is, so the contents of both share the strip's line.
-static constexpr int HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET = 5;
-static constexpr int HORIZONTAL_TAB_CARD_SHAPE_BOTTOM_INSET = 1;
-// The selected tab fills its whole tab, with rounded top corners, and joins the toolbar with an inverted curve at the
-// foot of each side.
-static constexpr qreal HORIZONTAL_SELECTED_TAB_RADIUS = 8;
-// The selected tab's top sits this far below the top of the other tabs, 5 px down the strip, while its contents stay
-// centered with theirs.
-static constexpr int HORIZONTAL_SELECTED_TAB_TOP_INSET = 4;
-static constexpr qreal HORIZONTAL_TAB_FOOT_RADIUS = 8;
+static constexpr int HORIZONTAL_TAB_DRAG_RADIUS = 8;
 // A dragged tab is drawn as a card with a shadow. Its image leaves room for the shadow.
 static constexpr int TAB_DRAG_IMAGE_MARGIN = 48;
 // A tab starts to be dragged once the mouse has moved this far with the button down.
@@ -192,43 +167,23 @@ static constexpr int TAB_DRAG_START_DISTANCE = 4;
 static constexpr int TAB_DETACH_DISTANCE = 40;
 // A closing tab fades out over this much of the time the other tabs take to close the gap it leaves.
 static constexpr qreal CLOSING_TAB_FADE_PORTION = 0.4;
-// The first and last tabs are this much wider, on the outer side, to make room for their feet at the ends of the tab bar.
-static constexpr int HORIZONTAL_TAB_END_ROOM = 8;
-static_assert(HORIZONTAL_TAB_END_ROOM >= HORIZONTAL_TAB_FOOT_RADIUS);
-// Each end of a tab's content is about as far from the tab's side as it is from the tab's top: the favicon 7 px in from
-// the left, and the close button's glyph 11 px in from the right.
-static constexpr int HORIZONTAL_TAB_CONTENT_LEFT_PADDING = 4;
-static constexpr int HORIZONTAL_TAB_CONTENT_RIGHT_PADDING = 2;
+// At full padding the close button starts 7 px from the left and media controls end 5 px from the right.
+static constexpr int HORIZONTAL_TAB_CONTENT_LEFT_PADDING = 7;
+static constexpr int HORIZONTAL_TAB_CONTENT_RIGHT_PADDING = 5;
 static constexpr int HORIZONTAL_TAB_CONTENT_GAP = 8;
-// The buttons after the tabs each take a slot of this size. The new tab button is a little smaller, in the middle of its
-// slot, and draws its icon smaller.
-static constexpr int HORIZONTAL_NEW_TAB_BUTTON_SIZE = 28;
 static constexpr int HORIZONTAL_NEW_TAB_BUTTON_FILL_SIZE = 26;
 // NB: The new tab button takes clicks from around its fill as well.
 static constexpr int HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE = 32;
 static constexpr int HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE = 14;
 static constexpr qreal HORIZONTAL_NEW_TAB_BUTTON_RADIUS = 6;
-// The strip always keeps this much free after the new tab button, before the window controls or the window's edge, so
-// there is somewhere to grab the window by however many tabs are open.
-static constexpr int HORIZONTAL_TAB_STRIP_DRAG_SPACE = 44;
-// The new tab button's slot starts this far after the last tab, not counting the last tab's room for its foot, which
-// puts its fill 8 px after the tab, just clear of a selected tab's foot.
-static constexpr int HORIZONTAL_NEW_TAB_BUTTON_GAP = 7;
-// The all-tabs button follows the Ladybird button, a little apart from it, and is as tall as the Ladybird button's
-// tile.
 static constexpr int ALL_TABS_BUTTON_LEADING_GAP = 6;
 static constexpr QSize ALL_TABS_BUTTON_SIZE { 28, 26 };
-// The all-tabs button keeps 24 px clear to the first tab's straight side after it. That tab's foot reaches into the
-// gap.
-static constexpr int LADYBIRD_BUTTONS_TRAILING_GAP = 24;
 // The open sidebar's toggle sits at the edge of its top row toward the page, a little further from the page than the
 // tabs below it. At the sidebar's narrowest, it keeps this much clear of the all-tabs button.
 // NB: The gap matches the toolbar's spacing, so the buttons keep their distance as they move between the sidebar's
 //     header and the toolbar.
 static constexpr int SIDEBAR_TOGGLE_MINIMUM_GAP = 2;
 static constexpr int SIDEBAR_TOGGLE_PAGE_SIDE_MARGIN = 5;
-static constexpr qreal HORIZONTAL_TAB_SEPARATOR_WIDTH = 1;
-static constexpr qreal HORIZONTAL_TAB_SEPARATOR_HEIGHT = 16;
 static constexpr int TAB_CONTENT_HORIZONTAL_INSET = 8;
 static constexpr int VERTICAL_TABS_HOVER_COLLAPSE_POLL_INTERVAL_MS = 250;
 // A tab's close button is a smaller square than its speaker button, and both draw their icons at the same size. The
@@ -238,10 +193,8 @@ static constexpr QSize TAB_CLOSE_BUTTON_HIT_SIZE { 20, 28 };
 static constexpr int TAB_AUDIO_BUTTON_SIZE = 20;
 static constexpr int TAB_BUTTON_ICON_SIZE = 14;
 static constexpr qreal TAB_BUTTON_RADIUS = 4;
-// A tab's favicon or title ends this far before its speaker, microphone, camera, or close button.
+// Separate the favicon and title from the tab's controls.
 static constexpr int TAB_CONTENT_BUTTON_GAP = 6;
-// A horizontal tab's speaker, or its microphone or camera without one, ends this far before the close button's slot.
-static constexpr int HORIZONTAL_TAB_CLOSE_BUTTON_GAP = 2;
 // The camera's glyph runs almost to the sides of its box, where the microphone's and the speaker's leave room, so the
 // camera stands apart from them, as far as the microphone's glyph is from the speaker's.
 static constexpr int CAMERA_INDICATOR_GAP_BEFORE_MICROPHONE = 4;
@@ -251,7 +204,6 @@ static constexpr int TAB_TITLE_FADE_WIDTH = 24;
 // In the sidebar's rows, the speaker is a larger button with a larger icon, so that it matches the close button's weight.
 static constexpr int SIDEBAR_ROW_AUDIO_BUTTON_SIZE = 22;
 static constexpr int SIDEBAR_ROW_AUDIO_ICON_SIZE = 16;
-static constexpr int SIDEBAR_ROW_BUTTON_GAP = 4;
 // The close button of a tab that is neither selected nor hovered is dimmed, so that a row of them steps back.
 static constexpr qreal QUIET_TAB_CLOSE_BUTTON_OPACITY_LIGHT = 0.75;
 static constexpr qreal QUIET_TAB_CLOSE_BUTTON_OPACITY_DARK = 0.55;
@@ -368,11 +320,6 @@ static QRectF tab_card_shape_rect(QRectF const& rect)
     return rect.adjusted(TAB_CARD_SHAPE_HORIZONTAL_INSET, TAB_CARD_SHAPE_TOP_INSET, -TAB_CARD_SHAPE_HORIZONTAL_INSET, -TAB_CARD_SHAPE_BOTTOM_INSET);
 }
 
-static HorizontalTabEndRoom settled_horizontal_tab_end_room(int index, int count)
-{
-    return { index == 0 ? static_cast<qreal>(HORIZONTAL_TAB_END_ROOM) : 0, index == count - 1 ? static_cast<qreal>(HORIZONTAL_TAB_END_ROOM) : 0 };
-}
-
 static int qt_horizontal_scroll_offset(QTabBar const& tab_bar)
 {
     // NB: QTabBar scrolls the strip to reveal the selected tab even with its scroll buttons disabled. Its tab
@@ -392,63 +339,10 @@ static int horizontal_tab_at_strip_position(QTabBar const& tab_bar, QPoint posit
 }
 
 // How much of its padding a horizontal tab keeps, from all of it at the padded width down to none at the minimum width.
-static qreal horizontal_tab_padding_scale(QRectF const& rect, HorizontalTabEndRoom end_room)
+static QRectF horizontal_tab_contents_rect(QRectF const& rect)
 {
-    auto width = rect.width() - end_room.left - end_room.right;
-    return clamp((width - HORIZONTAL_TAB_FAVICON_ONLY_WIDTH) / static_cast<qreal>(HORIZONTAL_TAB_PADDED_MIN_WIDTH - HORIZONTAL_TAB_FAVICON_ONLY_WIDTH), 0.0, 1.0);
-}
-
-static QRectF horizontal_tab_card_shape_rect(QRectF const& rect, HorizontalTabEndRoom end_room = {})
-{
-    auto inset = HORIZONTAL_TAB_CARD_SHAPE_HORIZONTAL_INSET * horizontal_tab_padding_scale(rect, end_room);
-    auto left_inset = inset + end_room.left;
-    auto right_inset = inset + end_room.right;
-    return rect.adjusted(left_inset, HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET, -right_inset, -HORIZONTAL_TAB_CARD_SHAPE_BOTTOM_INSET);
-}
-
-// The selected horizontal tab's outline, from the bottom of its left foot, over the top of its body, to the bottom of its
-// right foot. Filling it closes it along the bottom edge, where the tab meets the toolbar.
-static QPainterPath horizontal_selected_tab_path(QRectF const& body)
-{
-    auto top_radius = HORIZONTAL_SELECTED_TAB_RADIUS;
-    auto flare = HORIZONTAL_TAB_FOOT_RADIUS;
-    auto left = body.left();
-    auto right = body.right();
-
-    QPainterPath path;
-    path.moveTo(left - flare, body.bottom());
-    path.arcTo(QRectF(left - (2 * flare), body.bottom() - (2 * flare), 2 * flare, 2 * flare), 270, 90);
-    path.lineTo(left, body.top() + top_radius);
-    path.arcTo(QRectF(left, body.top(), 2 * top_radius, 2 * top_radius), 180, -90);
-    path.lineTo(right - top_radius, body.top());
-    path.arcTo(QRectF(right - (2 * top_radius), body.top(), 2 * top_radius, 2 * top_radius), 90, -90);
-    path.lineTo(right, body.bottom() - flare);
-    path.arcTo(QRectF(right, body.bottom() - (2 * flare), 2 * flare, 2 * flare), 180, 90);
-    return path;
-}
-
-// The hovered horizontal tab's outline: the selected tab's body, with its rounded top corners but without its feet.
-static QPainterPath horizontal_hovered_tab_path(QRectF const& body)
-{
-    auto top_radius = HORIZONTAL_SELECTED_TAB_RADIUS;
-    auto left = body.left();
-    auto right = body.right();
-
-    QPainterPath path;
-    path.moveTo(left, body.bottom());
-    path.lineTo(left, body.top() + top_radius);
-    path.arcTo(QRectF(left, body.top(), 2 * top_radius, 2 * top_radius), 180, -90);
-    path.lineTo(right - top_radius, body.top());
-    path.arcTo(QRectF(right - (2 * top_radius), body.top(), 2 * top_radius, 2 * top_radius), 90, -90);
-    path.lineTo(right, body.bottom());
-    path.closeSubpath();
-    return path;
-}
-
-// Whether a horizontal tab's favicon fits before its close button, where the button starts at the given place.
-static bool horizontal_tab_has_room_for_favicon_before(qreal close_button_left, qreal content_left)
-{
-    return close_button_left - HORIZONTAL_TAB_CONTENT_GAP >= content_left + TAB_ICON_SIZE;
+    auto scale = clamp((rect.width() - HORIZONTAL_TAB_FAVICON_ONLY_WIDTH) / static_cast<qreal>(HORIZONTAL_TAB_PADDED_MIN_WIDTH - HORIZONTAL_TAB_FAVICON_ONLY_WIDTH), 0.0, 1.0);
+    return rect.adjusted(HORIZONTAL_TAB_CONTENT_LEFT_PADDING * scale, 0, -HORIZONTAL_TAB_CONTENT_RIGHT_PADDING * scale, 0);
 }
 
 static constexpr int camera_indicator_gap(bool has_microphone, bool has_speaker)
@@ -469,42 +363,31 @@ static constexpr int tab_indicators_width(bool has_speaker, bool has_microphone,
     return width;
 }
 
-// The narrowest a horizontal tab with a speaker, a microphone, or a camera gets, so that its favicon still fits beside
-// them and the close button, and the tab can be told apart. At this width the tab keeps all of its padding and its close
-// button's slot, and update_tab_button_geometry() puts the buttons at the end of its content: the close button, then the
-// speaker, then the microphone, then the camera. Without a speaker, the microphone or the camera next to the close
-// button sits in the middle of the speaker's slot.
-// NB: paintEvent() ends the favicon's QRect TAB_CONTENT_BUTTON_GAP before the first button, and a QRect's right edge is
-//     its last pixel, so one pixel less than that gap is empty.
-static constexpr int horizontal_tab_min_width_with_media_indicators(bool has_speaker, bool has_microphone, bool has_camera)
-{
-    auto indicators_width = tab_indicators_width(has_speaker, has_microphone, has_camera);
-    if (!has_speaker)
-        indicators_width += (TAB_AUDIO_BUTTON_SIZE - TAB_BUTTON_ICON_SIZE) / 2;
-    return static_cast<int>(2 * HORIZONTAL_TAB_CARD_SHAPE_HORIZONTAL_INSET) + HORIZONTAL_TAB_CONTENT_LEFT_PADDING
-        + TAB_ICON_SIZE + (TAB_CONTENT_BUTTON_GAP - 1) + indicators_width + HORIZONTAL_TAB_CLOSE_BUTTON_GAP
-        + TAB_CLOSE_BUTTON_HIT_SIZE.width() + HORIZONTAL_TAB_CONTENT_RIGHT_PADDING;
-}
-static_assert(horizontal_tab_min_width_with_media_indicators(true, false, false) == 75);
-static_assert(horizontal_tab_min_width_with_media_indicators(false, true, false) == 72);
-static_assert(horizontal_tab_min_width_with_media_indicators(false, false, true) == 72);
-static_assert(horizontal_tab_min_width_with_media_indicators(true, true, false) == 89);
-static_assert(horizontal_tab_min_width_with_media_indicators(true, false, true) == 91);
-static_assert(horizontal_tab_min_width_with_media_indicators(false, true, true) == 90);
-static_assert(horizontal_tab_min_width_with_media_indicators(true, true, true) == 107);
-// NB: At each of those widths the tab is padded, and its close button has room beside its favicon, so it shows.
-static_assert(horizontal_tab_min_width_with_media_indicators(false, true, false) >= HORIZONTAL_TAB_PADDED_MIN_WIDTH);
-static_assert(horizontal_tab_min_width_with_media_indicators(false, true, false) - static_cast<int>(2 * HORIZONTAL_TAB_CARD_SHAPE_HORIZONTAL_INSET)
-        - HORIZONTAL_TAB_CONTENT_LEFT_PADDING - HORIZONTAL_TAB_CONTENT_RIGHT_PADDING
-    >= TAB_ICON_SIZE + HORIZONTAL_TAB_CONTENT_GAP + TAB_CLOSE_BUTTON_HIT_SIZE.width());
-
-// The narrowest the selected horizontal tab gets, so that it shows its favicon beside its close button.
-static constexpr int HORIZONTAL_SELECTED_TAB_MIN_WIDTH = static_cast<int>(2 * HORIZONTAL_TAB_CARD_SHAPE_HORIZONTAL_INSET)
-    + HORIZONTAL_TAB_CONTENT_LEFT_PADDING + TAB_ICON_SIZE + HORIZONTAL_TAB_CONTENT_GAP + TAB_CLOSE_BUTTON_HIT_SIZE.width()
-    + HORIZONTAL_TAB_CONTENT_RIGHT_PADDING;
+// Keep the favicon between the close button on the left and any media indicators on the right.
+static constexpr int HORIZONTAL_SELECTED_TAB_MIN_WIDTH = HORIZONTAL_TAB_CONTENT_LEFT_PADDING + TAB_CLOSE_BUTTON_HIT_SIZE.width()
+    + HORIZONTAL_TAB_CONTENT_GAP + TAB_ICON_SIZE + HORIZONTAL_TAB_CONTENT_RIGHT_PADDING;
 static_assert(HORIZONTAL_SELECTED_TAB_MIN_WIDTH == 56);
 static_assert(HORIZONTAL_SELECTED_TAB_MIN_WIDTH >= HORIZONTAL_TAB_PADDED_MIN_WIDTH);
-static_assert(HORIZONTAL_SELECTED_TAB_MIN_WIDTH <= horizontal_tab_min_width_with_media_indicators(false, true, false));
+
+// Without a speaker, the rightmost capture indicator sits in the middle of the speaker's slot.
+// NB: paintEvent() ends the favicon's QRect TAB_CONTENT_BUTTON_GAP before the first button, and a QRect's right edge is
+//     its last pixel, so one pixel less than that gap is empty.
+static constexpr int horizontal_tab_width_with_close_button(bool has_speaker, bool has_microphone, bool has_camera)
+{
+    auto indicators_width = tab_indicators_width(has_speaker, has_microphone, has_camera);
+    if (!indicators_width)
+        return HORIZONTAL_SELECTED_TAB_MIN_WIDTH;
+    if (!has_speaker)
+        indicators_width += (TAB_AUDIO_BUTTON_SIZE - TAB_BUTTON_ICON_SIZE) / 2;
+    return HORIZONTAL_SELECTED_TAB_MIN_WIDTH + (TAB_CONTENT_BUTTON_GAP - 1) + indicators_width;
+}
+static_assert(horizontal_tab_width_with_close_button(true, false, false) == 81);
+static_assert(horizontal_tab_width_with_close_button(false, true, false) == 78);
+static_assert(horizontal_tab_width_with_close_button(false, false, true) == 78);
+static_assert(horizontal_tab_width_with_close_button(true, true, false) == 95);
+static_assert(horizontal_tab_width_with_close_button(true, false, true) == 97);
+static_assert(horizontal_tab_width_with_close_button(false, true, true) == 96);
+static_assert(horizontal_tab_width_with_close_button(true, true, true) == 113);
 
 // The indicators of a horizontal pinned tab take its favicon's place, and the tab grows to fit them all, with as much
 // room around them as the microphone and the speaker have in its usual width.
@@ -515,38 +398,29 @@ static constexpr int horizontal_pinned_tab_width_with_indicators(int indicators_
 static_assert(horizontal_pinned_tab_width_with_indicators(tab_indicators_width(true, false, true)) == 46);
 static_assert(horizontal_pinned_tab_width_with_indicators(tab_indicators_width(true, true, true)) == 62);
 
-// The selected tab, once it is too narrow for its favicon beside its close button, shows the close button in its
-// favicon's place, so that it can still be closed with a click. A tab playing audio or using the microphone or the
-// camera shows that there instead.
-static bool horizontal_tab_close_button_replaces_favicon(QRectF const& content_rect, QWidget const& close_button, bool is_selected, bool has_media_indicator)
-{
-    if (!is_selected || has_media_indicator)
-        return false;
-    auto has_room_for_both = horizontal_tab_has_room_for_favicon_before(content_rect.right() - close_button.width(), content_rect.left());
-    // NB: A tab's padding shrinks as fast as the tab does, so the width of its content can stay at the close button's
-    //     width as the tab grows. It is rounded, so that the button doesn't blink out on a frame where it is a little
-    //     less.
-    return !has_room_for_both && qRound(content_rect.width()) >= close_button.width();
-}
-
-// Where the close button that stands in for the favicon starts. It slides from the middle of the tab's content to its
-// end as the tab grows, and reaches the end as the favicon fits beside it.
+// The close button slides from the middle to the left as the selected tab grows to fit its favicon.
 static int horizontal_tab_close_button_x_in_favicon_place(QRectF const& content_rect, QWidget const& close_button)
 {
     auto slack = content_rect.width() - close_button.width();
-    auto slide = 0.5 + (0.5 * clamp(slack / (TAB_ICON_SIZE + HORIZONTAL_TAB_CONTENT_GAP), 0.0, 1.0));
+    auto slide = 0.5 * (1.0 - clamp(slack / (TAB_ICON_SIZE + HORIZONTAL_TAB_CONTENT_GAP), 0.0, 1.0));
     return qRound(content_rect.left() + (slack * slide));
-}
-
-// The selected horizontal tab's body: the whole width of the tab, from just below its top down to the toolbar.
-static QRectF horizontal_selected_tab_body_rect(QRectF const& tab_rect, HorizontalTabEndRoom end_room)
-{
-    return { tab_rect.left() + end_room.left, tab_rect.top() + HORIZONTAL_SELECTED_TAB_TOP_INSET, tab_rect.width() - end_room.left - end_room.right, tab_rect.height() - HORIZONTAL_SELECTED_TAB_TOP_INSET };
 }
 
 static QRect tab_card_shape_rect(QRect const& rect)
 {
     return rect.adjusted(TAB_CARD_SHAPE_HORIZONTAL_INSET, TAB_CARD_SHAPE_TOP_INSET, -TAB_CARD_SHAPE_HORIZONTAL_INSET, -TAB_CARD_SHAPE_BOTTOM_INSET);
+}
+
+// Slide the favicon into the space the close button leaves as the sidebar collapses.
+static int sidebar_tab_icon_left(QRect const& card, TabBarButton const* close_button, TabWidget const* tab_widget)
+{
+    auto left = card.left() + VERTICAL_TAB_CONTENT_LEADING_INSET;
+    if (!close_button)
+        return left;
+    auto after_close = close_button->geometry().right() + 1 + TAB_CONTENT_BUTTON_GAP;
+    if (tab_widget && tab_widget->vertical_tabs_are_toggling())
+        return qRound(after_close + (left - after_close) * tab_widget->vertical_tabs_toggle_collapsedness());
+    return close_button->isVisible() ? after_close : left;
 }
 
 static QColor tab_hover_surface(QColor color, qreal hover_progress)
@@ -564,11 +438,6 @@ static QColor horizontal_tab_hover_surface(QPalette const& palette, qreal hover_
 static QColor vertical_tab_hover_surface(QPalette const& palette, qreal hover_progress)
 {
     return tab_hover_surface(Theme::chrome(palette).hover, hover_progress);
-}
-
-static QColor horizontal_tab_separator(QPalette const& palette)
-{
-    return Theme::chrome(palette).separator;
 }
 
 // In the sidebar, the selected tab is raised: a card in the toolbar's color, with a fine outline and a soft shadow.
@@ -624,6 +493,13 @@ public:
     {
     }
 
+    virtual QSize sizeHint() const override
+    {
+        if (m_tab_bar.tab_layout() == TabLayout::Horizontal)
+            return { HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE, HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE };
+        return QToolButton::sizeHint();
+    }
+
 private:
     virtual void enterEvent(QEnterEvent* event) override
     {
@@ -637,19 +513,11 @@ private:
         update();
     }
 
-    // NB: On the strip, the new tab button's fill is smaller than the button, which takes clicks from around it too.
+    // The toolbar button takes clicks from the area around its fill as well.
     QRectF horizontal_button_fill_rect() const
     {
-        if (objectName() != "LadybirdNewTabButton")
-            return QRectF(rect());
-        // Center the fill in the bottom square of the hit area.
-        auto nominal_rect = QRectF(
-            (width() - HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE) / 2.0,
-            height() - HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE,
-            HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE,
-            HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE);
-        auto fill_inset = (HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE - HORIZONTAL_NEW_TAB_BUTTON_FILL_SIZE) / 2.0;
-        return nominal_rect.adjusted(fill_inset, fill_inset, -fill_inset, -fill_inset);
+        auto inset = (HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE - HORIZONTAL_NEW_TAB_BUTTON_FILL_SIZE) / 2.0;
+        return QRectF(rect()).adjusted(inset, inset, -inset, -inset);
     }
 
     virtual void paintEvent(QPaintEvent* event) override
@@ -678,16 +546,14 @@ private:
         // NB: Hovered and pressed, the button looks like the toolbar's buttons, though in the shape of a tab.
         auto hovered = underMouse() && rect().contains(mapFromGlobal(QCursor::pos()));
         if (auto colors = ChromeStyle::control_frame_colors(*this); colors.has_value()) {
-            // NB: Hovered but not pressed, it lights up like the tabs beside it.
             if (hovered && !isDown())
-                colors->background = is_horizontal_new_tab_button ? horizontal_tab_hover_surface(Theme::chrome_palette(*this), 1.0) : vertical_tab_hover_surface(Theme::chrome_palette(*this), 1.0);
+                colors->background = vertical_tab_hover_surface(Theme::chrome_palette(*this), 1.0);
             painter.setBrush(colors->background);
             painter.setPen(colors->border.alpha() > 0 ? QPen(colors->border, 1) : QPen(Qt::NoPen));
             painter.drawPath(tab_path);
         }
 
         auto contents_rect = shape_rect.toAlignedRect().adjusted(VERTICAL_TAB_CONTENT_LEADING_INSET, 0, -TAB_CONTENT_HORIZONTAL_INSET, 0);
-        // NB: The buttons on the strip draw their icons at their own sizes.
         auto icon_size = is_horizontal_new_tab_button ? iconSize() : QSize(TAB_ICON_SIZE, TAB_ICON_SIZE);
         QRect icon_rect {
             expanded ? contents_rect.left() - ((icon_size.width() - TAB_ICON_SIZE) / 2) : (is_horizontal_new_tab_button ? (width() - icon_size.width()) / 2 : rect().center().x() - (icon_size.width() / 2)),
@@ -856,17 +722,6 @@ TabBar::TabBar(TabWidget* tab_widget)
     setMinimumHeight(HORIZONTAL_TAB_HEIGHT);
     recreate_icons();
 
-    m_tab_width_unlock_timer = new QTimer(this);
-    m_tab_width_unlock_timer->setSingleShot(true);
-    m_tab_width_unlock_timer->setInterval(TAB_WIDTH_UNLOCK_DELAY_MS);
-    QObject::connect(m_tab_width_unlock_timer, &QTimer::timeout, this, [this] {
-        m_locked_tab_width = {};
-        // NB: QTabBar keeps its tabs' sizes until something changes them, and a font change is what lays them out anew.
-        QEvent font_change(QEvent::FontChange);
-        changeEvent(&font_change);
-        refresh_tab_layout();
-    });
-
     m_loading_ring_animation = new QVariantAnimation(this);
     m_loading_ring_animation->setDuration(ChromeStyle::LOADING_RING_PERIOD_MS);
     m_loading_ring_animation->setStartValue(0.0);
@@ -908,8 +763,6 @@ TabBar::TabBar(TabWidget* tab_widget)
         update_tab_button_geometry();
         update();
     });
-    // NB: The tab the selection moved from is kept until the tabs have also settled, as the lines beside it stay hidden
-    //     until then.
     connect(m_selection_animation, &QVariantAnimation::finished, this, [this] {
         if (m_layout_animation_progress >= 1.0)
             m_previously_selected_tab = nullptr;
@@ -940,14 +793,6 @@ TabBar::TabBar(TabWidget* tab_widget)
     connect(m_layout_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const& value) {
         m_layout_animation_progress = value.toReal();
         update_tab_button_geometry();
-        if (m_tab_widget) {
-            // NB: While tabs close, the tabs after them slide back from beyond where the tabs will end, so the bar
-            //     keeps room for them.
-            if (horizontal_tabs_end_offset() > 0 || m_layout_animation_progress >= 1.0)
-                m_tab_widget->update_tab_layout();
-            else
-                m_tab_widget->place_horizontal_new_tab_button();
-        }
         update();
     });
     connect(m_layout_animation, &QVariantAnimation::finished, this, [this] {
@@ -968,11 +813,8 @@ TabBar::TabBar(TabWidget* tab_widget)
     m_drop_preview_animation->setEndValue(1.0);
     connect(m_drop_preview_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const& value) {
         m_drop_preview_progress = value.toReal();
-        if (m_drop_preview_start.strip_growth != m_drop_preview_target.strip_growth) {
+        if (m_drop_preview_start.strip_growth != m_drop_preview_target.strip_growth)
             updateGeometry();
-            if (m_tab_widget && tab_layout() == TabLayout::Horizontal)
-                m_tab_widget->update_tab_layout();
-        }
         update_tab_button_geometry();
         update();
     });
@@ -1002,7 +844,6 @@ void TabBar::set_tab_layout(TabLayout tab_layout)
     m_wheel_scroll_animation->stop();
     m_tab_layout = tab_layout;
     m_scroll_offset = 0;
-    m_locked_tab_width = {};
 
     if (m_tab_layout == TabLayout::Horizontal) {
         setShape(QTabBar::RoundedNorth);
@@ -1030,8 +871,6 @@ void TabBar::set_horizontal_tab_min_width_preset(WebView::HorizontalTabMinWidthP
     if (tab_layout() != TabLayout::Horizontal)
         return;
 
-    m_locked_tab_width = {};
-    m_tab_width_unlock_timer->stop();
     refresh_tab_layout();
     ensure_tab_visible(currentIndex());
 }
@@ -1054,19 +893,6 @@ void TabBar::set_vertical_tabs_position(WebView::VerticalTabsPosition position)
     if (m_tab_layout != TabLayout::Horizontal)
         setShape(vertical_tabs_are_on_right() ? QTabBar::RoundedEast : QTabBar::RoundedWest);
     refresh_tab_layout();
-}
-
-void TabBar::lock_tab_widths()
-{
-    if (tab_layout() != TabLayout::Horizontal)
-        return;
-
-    auto pinned_count = pinned_tab_count();
-    if (pinned_count >= count())
-        return;
-
-    m_locked_tab_width = m_locked_tab_width.value_or(horizontal_tab_share());
-    m_tab_width_unlock_timer->stop();
 }
 
 void TabBar::refresh_tab_layout()
@@ -1118,38 +944,19 @@ QSize TabBar::minimumSizeHint() const
     // However many tabs are pinned, one row is enough: Pinned tabs that don't fit in half the bar scroll with the rest.
     if (tab_layout() != TabLayout::Horizontal)
         return { vertical_tab_width(m_available_width, tab_layout()), count() > 0 ? (2 * VERTICAL_TAB_BAR_END_ROOM) + VERTICAL_TAB_HEIGHT : 0 };
-    return QTabBar::minimumSizeHint();
+    return { HORIZONTAL_TAB_FAVICON_ONLY_WIDTH, HORIZONTAL_TAB_HEIGHT };
 }
 
 QSize TabBar::tabSizeHint(int index) const
 {
-    QSize hint;
-
-    if (tab_layout() != TabLayout::Horizontal) {
-        hint.setWidth(vertical_tab_width(m_available_width, tab_layout()));
-        hint.setHeight(VERTICAL_TAB_HEIGHT);
-        return hint;
-    }
-
-    if (auto count = this->count(); count > 0) {
-        auto pinned_count = pinned_tab_count();
-        // The first and last tabs also take room for their feet at the ends of the tab bar.
-        auto end_room = (index == 0 ? HORIZONTAL_TAB_END_ROOM : 0) + (index == count - 1 ? HORIZONTAL_TAB_END_ROOM : 0);
-        if (index < pinned_count) {
-            hint.setWidth(horizontal_pinned_tab_width(index) + end_room);
-            hint.setHeight(HORIZONTAL_TAB_HEIGHT);
-            return hint;
-        }
-
-        // NB: While the widths are locked, the tabs keep the share they had.
-        auto width = max(horizontal_tab_min_width(index), m_locked_tab_width.value_or(horizontal_tab_share()));
-        hint.setWidth(width + end_room);
-    } else {
-        hint = QTabBar::tabSizeHint(index);
-    }
-
-    hint.setHeight(HORIZONTAL_TAB_HEIGHT);
-    return hint;
+    if (tab_layout() != TabLayout::Horizontal)
+        return { vertical_tab_width(m_available_width, tab_layout()), VERTICAL_TAB_HEIGHT };
+    // Qt asks for the strip height on macOS before the first tab or its page stack exists.
+    if (index < 0 || index >= count())
+        return { HORIZONTAL_TAB_FAVICON_ONLY_WIDTH, HORIZONTAL_TAB_HEIGHT };
+    if (index < pinned_tab_count())
+        return { horizontal_pinned_tab_width(index), HORIZONTAL_TAB_HEIGHT };
+    return { horizontal_tab_width(index), HORIZONTAL_TAB_HEIGHT };
 }
 
 int TabBar::horizontal_tab_min_width(int index) const
@@ -1157,10 +964,8 @@ int TabBar::horizontal_tab_min_width(int index) const
     auto has_speaker = tab_audio_button(index) != nullptr;
     auto has_microphone = microphone_indicator(index) != nullptr;
     auto has_camera = camera_indicator(index) != nullptr;
-    if (has_speaker || has_microphone || has_camera)
-        return horizontal_tab_min_width_with_media_indicators(has_speaker, has_microphone, has_camera);
-    if (index == currentIndex())
-        return HORIZONTAL_SELECTED_TAB_MIN_WIDTH;
+    if (index == currentIndex() || has_speaker || has_microphone || has_camera)
+        return horizontal_tab_width_with_close_button(has_speaker, has_microphone, has_camera);
     return HORIZONTAL_TAB_FAVICON_ONLY_WIDTH;
 }
 
@@ -1179,34 +984,45 @@ int TabBar::horizontal_pinned_tabs_width() const
     return width;
 }
 
-// The width of each unpinned horizontal tab that is wider than its own minimum. The unpinned tabs share whatever width
-// the pinned tiles and the room at the ends leave, and a tab whose minimum is larger than its share keeps its minimum,
-// so that the others share what it leaves.
-int TabBar::horizontal_tab_share() const
+// Pinned tiles stay compact. Split the remaining pixels evenly, setting aside any tabs
+// whose media controls or selected state need more room than their share.
+int TabBar::horizontal_tab_width(int index) const
 {
     auto pinned_count = pinned_tab_count();
-    auto available_width = (m_available_width > 0 ? m_available_width : this->width()) - (2 * HORIZONTAL_TAB_END_ROOM);
+    auto available_width = m_available_width > 0 ? m_available_width : width();
     auto remaining_width = available_width - horizontal_pinned_tabs_width();
     auto configured_min_width = horizontal_tab_min_width_from_preset(available_width);
+    auto min_width = max(configured_min_width, horizontal_tab_min_width(index));
     auto sharing_count = count() - pinned_count;
-    if (sharing_count <= 0 || remaining_width / sharing_count <= configured_min_width)
-        return configured_min_width;
+    if (sharing_count <= 0 || remaining_width / sharing_count < configured_min_width)
+        return min_width;
 
     Vector<int, 8> larger_min_widths;
-    for (int index = pinned_count; index < count(); ++index) {
-        if (auto min_width = horizontal_tab_min_width(index); min_width > configured_min_width)
-            larger_min_widths.append(min_width);
+    for (int other = pinned_count; other < count(); ++other) {
+        if (auto minimum = horizontal_tab_min_width(other); minimum > configured_min_width)
+            larger_min_widths.append(minimum);
     }
     quick_sort(larger_min_widths, [](int a, int b) { return a > b; });
-    for (auto min_width : larger_min_widths) {
-        if (min_width <= remaining_width / sharing_count)
+    for (auto minimum : larger_min_widths) {
+        if (minimum <= remaining_width / sharing_count)
             break;
-        remaining_width -= min_width;
+        remaining_width -= minimum;
         --sharing_count;
     }
 
-    auto share = sharing_count > 0 ? remaining_width / sharing_count : 0;
-    return clamp(share, configured_min_width, HORIZONTAL_TAB_MAX_WIDTH);
+    if (sharing_count == 0 || min_width > remaining_width / sharing_count)
+        return min_width;
+
+    // Distribute any remainder among the flexible tabs, so the last block meets the edge.
+    auto share = remaining_width / sharing_count;
+    auto position = index - pinned_count;
+    if (sharing_count != count() - pinned_count) {
+        for (int other = pinned_count; other < index; ++other) {
+            if (horizontal_tab_min_width(other) > share)
+                --position;
+        }
+    }
+    return share + (position < remaining_width % sharing_count ? 1 : 0);
 }
 
 int TabBar::horizontal_tab_min_width_from_preset(int available_width) const
@@ -1260,7 +1076,7 @@ void TabBar::tabLayoutChange()
 
 bool TabBar::event(QEvent* event)
 {
-    // The separators between tabs are mixed from the tab strip's color, which follows the window's activity.
+    // In an inactive window the selected title is muted too.
     if (event->type() == QEvent::WindowActivate || event->type() == QEvent::WindowDeactivate)
         update();
 
@@ -1335,42 +1151,14 @@ void TabBar::paintEvent(QPaintEvent*)
 
     if (auto rect = closing_tab_rect(); !rect.isEmpty()) {
         painter.save();
-        // NB: The closing tab narrows from its end, which is rounded like the top corners of a tab. Its bottom reaches
-        //     past the clip's rounded corners, as the selected tab joins the toolbar there.
-        QPainterPath clip;
-        clip.addRoundedRect(QRectF(rect).adjusted(0, 0, 0, HORIZONTAL_SELECTED_TAB_RADIUS), HORIZONTAL_SELECTED_TAB_RADIUS, HORIZONTAL_SELECTED_TAB_RADIUS);
-        painter.setClipPath(clip);
+        painter.setClipRect(rect);
         // The closing tab fades out well before the gap it leaves closes, so none of it is seen cut short.
         painter.setOpacity(max(0.0, 1.0 - (m_layout_animation_progress / CLOSING_TAB_FADE_PORTION)));
-        painter.drawPixmap(rect.topLeft(), m_closing_tab->image);
+        auto inset = qRound((m_closing_tab->image.deviceIndependentSize().width() - rect.width()) / 2);
+        painter.drawPixmap(rect.topLeft() - QPoint(inset, 0), m_closing_tab->image);
         painter.restore();
     }
 
-    if (!is_vertical) {
-        // NB: The hovered tabs are filled before any tab is painted, so a selected tab's foot is drawn over the hovered
-        //     tab beside it.
-        auto paint_hover_shape = [&](int index) {
-            if (index < 0 || index >= count() || index == dragged_index)
-                return;
-            auto hover_progress = hover_progress_of(index);
-            if (hover_progress <= 0.0 || selection_of(index) >= 1.0)
-                return;
-            auto tab_rect = shifted_tab_rect(index);
-            if (!tab_rect.isValid() || tab_rect.right() < 0 || tab_rect.left() > width())
-                return;
-            auto body_rect = horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
-            if (body_rect.width() < 2 * HORIZONTAL_SELECTED_TAB_RADIUS)
-                return;
-            painter.setBrush(horizontal_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
-            painter.setPen(Qt::NoPen);
-            painter.drawPath(horizontal_hovered_tab_path(body_rect));
-        };
-        paint_hover_shape(m_hover_animation_tab_index);
-        if (m_hovered_tab_index != m_hover_animation_tab_index)
-            paint_hover_shape(m_hovered_tab_index);
-    }
-
-    auto previously_selected_index = m_previously_selected_tab && m_tab_widget ? m_tab_widget->index_of(m_previously_selected_tab) : -1;
     for (int index = 0; index < count(); ++index) {
         // The tab being dragged follows the cursor as the drag's image, leaving a gap where it would be dropped.
         if (index == dragged_index)
@@ -1402,71 +1190,38 @@ void TabBar::paintEvent(QPaintEvent*)
         // A pinned tab is a tile that shows only its favicon, except where the pinned tabs keep their rows.
         auto is_pinned_tile = index < pinned_count && pinned_tabs_are_tiles();
 
-        QRectF shape_rect;
-        if (is_collapsed_vertical)
-            shape_rect = collapsed_vertical_tab_shape_rect(QRectF(tab_rect));
-        else if (!is_vertical)
-            shape_rect = horizontal_tab_card_shape_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
-        else
-            shape_rect = tab_card_shape_rect(QRectF(tab_rect));
-        QRectF horizontal_body_rect;
-        if (!is_vertical)
-            horizontal_body_rect = horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
-        QPainterPath tab_path;
-        // NB: A tab too narrow for the selected tab's rounded corners, such as one just opening, has no room for its shape.
-        if (!is_vertical && selection > 0.0 && horizontal_body_rect.width() < 2 * HORIZONTAL_SELECTED_TAB_RADIUS)
-            selection = 0.0;
-        if (!is_vertical && selection > 0.0)
-            tab_path = horizontal_selected_tab_path(horizontal_body_rect);
-        auto vertical_tab_radius = is_collapsed_vertical ? COLLAPSED_VERTICAL_TAB_RADIUS : VERTICAL_TAB_RADIUS;
-        if (is_vertical)
-            tab_path.addRoundedRect(shape_rect, vertical_tab_radius, vertical_tab_radius);
-
-        // Horizontal tabs are divided by lines, except around the selected tab and the hovered one, and between pinned
-        // tabs. The last tab has none after it.
+        QRectF shape_rect(tab_rect);
         if (!is_vertical) {
-            auto next_index = index + 1;
-            auto next_is_pinned = next_index < pinned_count;
-            // NB: The lines beside the tabs the selection moves between stay hidden until the tabs have settled, so none
-            //     shows over a tab still being selected or not, nor over one opening or closing.
-            auto selection_is_settling = m_selection_animation->state() == QAbstractAnimation::Running || m_layout_animation_progress < 1.0;
-            auto beside_selection_change = selection > 0.0 || selection_of(next_index) > 0.0 || index == previously_selected_index || next_index == previously_selected_index;
-            auto separator_opacity = selection_is_settling && beside_selection_change ? 0.0 : 1.0 - max(hover_progress, hover_progress_of(next_index));
-            if (next_index < count() && index != currentIndex() && next_index != currentIndex() && !next_is_pinned && separator_opacity > 0.0) {
-                auto separator_center_y = shape_rect.center().y();
-                // NB: The separator sits just inside the edge between two tabs. This keeps it on whole device pixels.
-                auto separator_x = horizontal_body_rect.right() - 1;
-                QRectF separator_rect { separator_x, separator_center_y - (HORIZONTAL_TAB_SEPARATOR_HEIGHT / 2.0), HORIZONTAL_TAB_SEPARATOR_WIDTH, HORIZONTAL_TAB_SEPARATOR_HEIGHT };
+            if (is_hovered && selection < 1.0)
+                painter.fillRect(tab_rect, horizontal_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
+            if (selection > 0.0) {
                 painter.save();
-                painter.setOpacity(separator_opacity);
-                painter.fillRect(separator_rect, horizontal_tab_separator(Theme::chrome_palette(*this)));
+                painter.setOpacity(selection);
+                painter.fillRect(tab_rect, chrome.toolbar);
+                if (chrome.active_tab_edge.alpha() > 0) {
+                    painter.setPen(QPen(chrome.active_tab_edge, 1));
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawRect(shape_rect.adjusted(0.5, 0.5, -0.5, -0.5));
+                }
                 painter.restore();
             }
-        }
-
-        // NB: The hovered horizontal tabs were filled before any tab was painted.
-        if (selection < 1.0 && is_hovered && is_vertical) {
-            painter.setBrush(vertical_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
-            painter.setPen(Qt::NoPen);
-            painter.drawPath(tab_path);
-        } else if (selection < 1.0 && is_vertical && !is_collapsed_vertical && is_pinned_tile) {
-            // The pinned tiles at the top of the sidebar are always filled, so they read as a grid of buttons. The fill
-            // fades as they move into the collapsed sidebar's column, where they are not.
-            painter.setBrush(vertical_tab_hover_surface(Theme::chrome_palette(*this), 1.0 - region.collapsedness));
-            painter.setPen(Qt::NoPen);
-            painter.drawPath(tab_path);
-        }
-        if (selection > 0.0) {
-            painter.save();
-            painter.setOpacity(selection);
-            if (is_vertical) {
-                paint_selected_vertical_tab(painter, Theme::chrome_palette(*this), shape_rect, vertical_tab_radius);
-            } else {
+            if (index + 1 < count())
+                painter.fillRect(tab_rect.right(), tab_rect.top(), 1, tab_rect.height(), chrome.separator);
+        } else {
+            shape_rect = is_collapsed_vertical ? collapsed_vertical_tab_shape_rect(QRectF(tab_rect)) : tab_card_shape_rect(QRectF(tab_rect));
+            auto radius = is_collapsed_vertical ? COLLAPSED_VERTICAL_TAB_RADIUS : VERTICAL_TAB_RADIUS;
+            // Pinned tiles fade into the collapsed sidebar as its grid becomes a column.
+            if (selection < 1.0 && (is_hovered || (!is_collapsed_vertical && is_pinned_tile))) {
+                painter.setBrush(vertical_tab_hover_surface(Theme::chrome_palette(*this), is_hovered ? hover_progress : 1.0 - region.collapsedness));
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(ChromeStyle::chrome_active_tab_surface(Theme::chrome_palette(*this)));
-                painter.drawPath(tab_path);
+                painter.drawRoundedRect(shape_rect, radius, radius);
             }
-            painter.restore();
+            if (selection > 0.0) {
+                painter.save();
+                painter.setOpacity(selection);
+                paint_selected_vertical_tab(painter, Theme::chrome_palette(*this), shape_rect, radius);
+                painter.restore();
+            }
         }
 
         auto ring_opacity = loading_ring_opacity(index);
@@ -1550,55 +1305,79 @@ void TabBar::paintEvent(QPaintEvent*)
         auto layout_rect = tab_rect;
         if (!is_vertical && is_growing_horizontal_tab(index, tab_rect)) {
             layout_rect.setWidth(visual_tab_rect(index).width());
+            layout_rect.moveCenter(tab_rect.center());
             painter.setClipRect(shape_rect, Qt::IntersectClip);
         }
         auto contents_rect = is_vertical
-            ? shape_rect.toAlignedRect().adjusted(VERTICAL_TAB_CONTENT_LEADING_INSET, 0, -TAB_CONTENT_HORIZONTAL_INSET, 0)
-            : horizontal_tab_contents_rect(index, layout_rect).toAlignedRect();
-        // The camera, the microphone, and the speaker sit after the title, with the close button.
+            ? shape_rect.toAlignedRect().adjusted(0, 0, -TAB_CONTENT_HORIZONTAL_INSET, 0)
+            : horizontal_tab_contents_rect(layout_rect).toAlignedRect();
+        // The camera, microphone and speaker sit after the title.
         for (auto* indicator : { static_cast<QWidget*>(camera_indicator(index)), static_cast<QWidget*>(microphone_indicator(index)), static_cast<QWidget*>(tab_audio_button(index)) }) {
             if (indicator && indicator->isVisible())
                 contents_rect.setRight(min(contents_rect.right(), indicator->geometry().left() - TAB_CONTENT_BUTTON_GAP));
         }
-        // NB: A horizontal tab keeps its close button's slot whether the button shows or not, so that the title ends at
-        //     the same place either way.
-        if (auto* right_button = tab_close_button(index)) {
-            auto keeps_slot = !is_vertical && horizontal_tab_has_room_for_favicon_before(right_button->x(), contents_rect.left());
-            if (right_button->isVisible() || keeps_slot)
-                contents_rect.setRight(min(contents_rect.right(), right_button->geometry().left() - TAB_CONTENT_BUTTON_GAP));
+        auto* close_button = tab_close_button(index);
+        bool close_button_replaces_favicon = false;
+        if (is_vertical) {
+            contents_rect.setLeft(sidebar_tab_icon_left(shape_rect.toAlignedRect(), close_button, m_tab_widget));
+        } else if (close_button) {
+            // Keep the left slot even off hover, using the final width while a new tab grows into place.
+            auto slot_width = close_button->width() + HORIZONTAL_TAB_CONTENT_GAP;
+            if (contents_rect.width() >= slot_width + TAB_ICON_SIZE) {
+                contents_rect.adjust(slot_width, 0, 0, 0);
+            } else if (close_button->isVisible()) {
+                close_button_replaces_favicon = true;
+                contents_rect.setLeft(close_button->x() + slot_width);
+            }
         }
 
         if (!is_vertical && contents_rect.width() < HORIZONTAL_TAB_MIN_CONTENT_WIDTH_FOR_TITLE) {
             // A tab too narrow for its title has it cut entirely.
             if (auto* tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr; tab && !tabText(index).isEmpty())
                 tabs_with_cut_titles.set(tab);
-            auto* close_button = tab_close_button(index);
-            auto close_button_replaces_favicon = close_button && close_button->isVisible()
-                && horizontal_tab_close_button_replaces_favicon(horizontal_tab_contents_rect(index, layout_rect), *close_button, is_selected, tab_audio_button(index) || capture_indicator_count(index) > 0);
             // NB: A tab too narrow for its favicon next to its mute button shows the mute button alone, rather than
             //     drawing the favicon over it.
             if (contents_rect.width() < TAB_ICON_SIZE && !close_button_replaces_favicon)
                 continue;
+            auto centered_x = layout_rect.left() + (layout_rect.width() - TAB_ICON_SIZE) / 2;
             QRect icon_rect {
-                contents_rect.left() + max(0, (contents_rect.width() - TAB_ICON_SIZE) / 2),
+                min(contents_rect.right() + 1 - TAB_ICON_SIZE, max(centered_x, contents_rect.left())),
                 contents_rect.top() + ((contents_rect.height() - TAB_ICON_SIZE) / 2),
                 TAB_ICON_SIZE,
                 TAB_ICON_SIZE,
             };
-            // NB: As the close button slides from the favicon's place to the end of the tab, the favicon comes into
-            //     view in the room the button leaves before it. The loading ring and the attention dot around the
-            //     favicon come into view with it, but are never drawn over the button.
+            // Reveal the favicon to the right as the close button slides left. Clip the loading ring and dot too.
             Optional<QRect> favicon_clip;
             if (close_button_replaces_favicon) {
-                painter.setClipRect(QRect { tab_rect.left(), tab_rect.top(), close_button->x() - tab_rect.left(), tab_rect.height() }, Qt::IntersectClip);
+                auto clip = tab_rect;
+                clip.setLeft(close_button->geometry().right() + 1);
+                painter.setClipRect(clip, Qt::IntersectClip);
                 favicon_clip = contents_rect;
             }
             paint_icon(icon_rect, favicon_clip);
             continue;
         }
 
+        auto title = tabText(index);
+        auto title_text = m_tab_title_texts.value(title);
+        if (title_text.text().isEmpty() && !title.isEmpty()) {
+            auto single_line_title = title;
+            single_line_title.replace(QLatin1Char('\n'), QLatin1Char(' '));
+            title_text.setText(single_line_title);
+            title_text.setTextFormat(Qt::PlainText);
+            title_text.prepare(QTransform(), title_font);
+        }
+        title_texts.insert(title, title_text);
+
+        // Center the favicon and title as a group in the whole block, keeping clear of any controls.
+        auto icon_x = contents_rect.left();
+        if (!is_vertical) {
+            auto group_width = TAB_ICON_SIZE + (title.isEmpty() ? 0 : HORIZONTAL_TAB_CONTENT_GAP - 1 + qCeil(title_text.size().width()));
+            auto centered_x = layout_rect.left() + (layout_rect.width() - group_width) / 2;
+            icon_x = max(icon_x, min(centered_x, contents_rect.right() + 1 - group_width));
+        }
         QRect icon_rect {
-            contents_rect.left(),
+            icon_x,
             contents_rect.top() + ((contents_rect.height() - TAB_ICON_SIZE) / 2),
             TAB_ICON_SIZE,
             TAB_ICON_SIZE,
@@ -1606,26 +1385,14 @@ void TabBar::paintEvent(QPaintEvent*)
         paint_icon(icon_rect);
         contents_rect.setLeft(icon_rect.right() + HORIZONTAL_TAB_CONTENT_GAP);
 
-        auto title = tabText(index);
         auto paint_title = [&] {
             painter.setFont(title_font);
-
-            auto title_text = m_tab_title_texts.value(title);
-            if (title_text.text().isEmpty() && !title.isEmpty()) {
-                auto single_line_title = title;
-                single_line_title.replace(QLatin1Char('\n'), QLatin1Char(' '));
-                title_text.setText(single_line_title);
-                title_text.setTextFormat(Qt::PlainText);
-                title_text.prepare(QTransform(), title_font);
-            }
-            title_texts.insert(title, title_text);
-
             // NB: A static text's height includes the font's leading, but a title is centered on its ascent and descent.
             auto title_size = title_text.size();
             QPointF title_position(contents_rect.left(), contents_rect.top() + ((contents_rect.height() - title_line_height) / 2));
 
             painter.save();
-            painter.setPen(tab_text_color);
+            painter.setPen(!is_vertical && !is_selected && !is_hovered ? chrome.muted : tab_text_color);
             painter.setOpacity(is_vertical && m_tab_widget ? m_tab_widget->vertical_tab_title_opacity() : 1.0);
 
             // A title too long for its tab fades out toward the tab's end, rather than being cut short with an ellipsis.
@@ -1862,15 +1629,12 @@ void TabBar::mouseMoveEvent(QMouseEvent* event)
 
 void TabBar::enterEvent(QEnterEvent* event)
 {
-    m_tab_width_unlock_timer->stop();
+    set_hovered_tab_index(tab_index_at(event->position().toPoint()));
     QTabBar::enterEvent(event);
 }
 
 void TabBar::leaveEvent(QEvent* event)
 {
-    if (m_locked_tab_width.has_value())
-        m_tab_width_unlock_timer->start();
-
     set_hovered_tab_index(-1);
     QTabBar::leaveEvent(event);
 }
@@ -1895,7 +1659,6 @@ void TabBar::mouseReleaseEvent(QMouseEvent* event)
 
     if (event->button() == Qt::MiddleButton && pressed_tab && m_tab_widget) {
         if (auto index = m_tab_widget->index_of(pressed_tab); index >= 0 && tab_index_at(event->pos()) == index) {
-            lock_tab_widths();
             emit tabCloseRequested(index);
             event->accept();
             return;
@@ -1981,10 +1744,7 @@ bool TabBar::dragging_pinned_tab() const
     return s_active_tab_dragged_tab && s_active_tab_dragged_tab->is_pinned();
 }
 
-// Where the tab at a position sits once a tab dragged in from another window takes the slot in its own group. That tab
-// needs a gap of its own. Vertical tabs make room by moving the tabs after the gap down. The horizontal strip grows to
-// hold it, up to the width available to the tabs. The pinned tiles keep their width, and the unpinned tabs narrow only
-// once the strip can not grow any further.
+// Make room for an incoming tab. Sidebar rows move down. Horizontal tabs share the width left by the pinned tiles.
 QRect TabBar::incoming_drop_layout_rect(int position, int slot) const
 {
     if (count() == 0)
@@ -2009,25 +1769,15 @@ QRect TabBar::incoming_drop_layout_rect(int position, int slot) const
 
     auto unpinned_count = count() + 1 - pinned_count;
     auto first_tab_rect = visual_tab_rect(0);
-    auto strip_width = visual_tab_rect(count() - 1).right() + 1 - first_tab_rect.left() - (2 * HORIZONTAL_TAB_END_ROOM);
-    auto available_width = (m_available_width > 0 ? m_available_width : width()) - (2 * HORIZONTAL_TAB_END_ROOM);
-    auto widest_strip_width = pinned_width + (unpinned_count * m_locked_tab_width.value_or(HORIZONTAL_TAB_MAX_WIDTH));
-    strip_width = max(strip_width, min(widest_strip_width, available_width));
-    auto width_for_unpinned_tabs = strip_width - pinned_width;
+    auto available_width = m_available_width > 0 ? m_available_width : width();
+    auto width_for_unpinned_tabs = available_width - pinned_width;
     auto configured_min_width = static_cast<qreal>(horizontal_tab_min_width_from_preset(available_width));
     qreal unpinned_width = unpinned_count > 0 ? max(configured_min_width, static_cast<qreal>(width_for_unpinned_tabs) / unpinned_count) : 0.0;
 
-    qreal left = first_tab_rect.left() + HORIZONTAL_TAB_END_ROOM + (max(0, position - pinned_count) * unpinned_width);
+    qreal left = first_tab_rect.left() + (max(0, position - pinned_count) * unpinned_width);
     for (int place = 0; place < min(position, pinned_count); ++place)
         left += pinned_place_width(place);
     qreal width = position < pinned_count ? pinned_place_width(position) : unpinned_width;
-    // NB: The first and last places also take room for their feet at the ends of the tab bar.
-    if (position == 0) {
-        left -= HORIZONTAL_TAB_END_ROOM;
-        width += HORIZONTAL_TAB_END_ROOM;
-    }
-    if (position == count())
-        width += HORIZONTAL_TAB_END_ROOM;
     return QRectF { left, static_cast<qreal>(first_tab_rect.top()), width, static_cast<qreal>(first_tab_rect.height()) }.toRect();
 }
 
@@ -2149,20 +1899,11 @@ TabBar::DropPreview TabBar::drop_preview_for_slot(Optional<int> slot) const
         }
 
         // Horizontal tabs differ in width, so each keeps its own and moves by the width of the dragged tab.
-        auto body_rect = [&](int index) {
-            auto end_room = settled_horizontal_tab_end_room(index, count());
-            return QRectF(visual_tab_rect(index)).adjusted(end_room.left, 0, -end_room.right, 0);
-        };
-        auto dragged_tab_width = body_rect(*dragged_index).width();
-        auto move_by_dragged_tab_width = [&](int index, int place) {
-            auto end_room = settled_horizontal_tab_end_room(place, count());
-            auto offset = place < index ? -dragged_tab_width : dragged_tab_width;
-            move_to(index, body_rect(index).translated(offset, 0).adjusted(-end_room.left, 0, end_room.right, 0).toRect());
-        };
+        auto dragged_tab_width = visual_tab_rect(*dragged_index).width();
         for (int index = *dragged_index + 1; index <= *slot; ++index)
-            move_by_dragged_tab_width(index, index - 1);
+            move_to(index, visual_tab_rect(index).translated(-dragged_tab_width, 0));
         for (int index = *slot; index < *dragged_index; ++index)
-            move_by_dragged_tab_width(index, index + 1);
+            move_to(index, visual_tab_rect(index).translated(dragged_tab_width, 0));
         return preview;
     }
 
@@ -2174,8 +1915,6 @@ TabBar::DropPreview TabBar::drop_preview_for_slot(Optional<int> slot) const
         auto incoming_region = pinned_region_for(region.count + (dragging_pinned_tab() ? 1 : 0));
         preview.pinned_region_growth = incoming_region.height - region.height;
         preview.strip_growth = preview.pinned_region_growth + (dragging_pinned_tab() ? 0 : VERTICAL_TAB_HEIGHT);
-    } else if (count() > 0) {
-        preview.strip_growth = max(0, incoming_drop_layout_rect(count(), *slot).right() - visual_tab_rect(count() - 1).right());
     }
     return preview;
 }
@@ -2221,19 +1960,24 @@ qreal TabBar::current_pinned_region_growth() const
     return start + ((m_drop_preview_target.pinned_region_growth - start) * m_drop_preview_progress);
 }
 
-// Returns where a tab is drawn, which differs from its place in the layout while tabs move aside for a dragged tab.
+// Interpolate shared edges so adjacent blocks stay flush even at fractional positions.
+static QRect interpolate_tab_rect(QRect const& from, QRect const& to, qreal progress)
+{
+    auto mix = [progress](int a, int b) { return qRound(a + ((b - a) * progress)); };
+    auto left = mix(from.left(), to.left());
+    auto end = mix(from.right() + 1, to.right() + 1);
+    return { left, to.top(), end - left, to.height() };
+}
+
 void TabBar::update_layout_animation()
 {
     if (!m_tab_widget || tab_layout() != TabLayout::Horizontal)
         return;
 
     HashMap<Tab const*, QRect> targets;
-    HashMap<Tab const*, HorizontalTabEndRoom> target_end_rooms;
     for (int index = 0; index < count(); ++index) {
-        if (auto* tab = m_tab_widget->tab(index)) {
+        if (auto* tab = m_tab_widget->tab(index))
             targets.set(tab, horizontal_tab_rect_in_strip(*this, index));
-            target_end_rooms.set(tab, settled_horizontal_tab_end_room(index, count()));
-        }
     }
 
     // Only opening and closing tabs move the others. Resizing the window or a title changing does not.
@@ -2244,41 +1988,32 @@ void TabBar::update_layout_animation()
         m_closing_tab.clear();
     if (tabs_were_added_or_removed && can_animate) {
         HashMap<Tab const*, QRect> start_rects;
-        HashMap<Tab const*, HorizontalTabEndRoom> start_end_rooms;
         HashTable<Tab const*> opening_tabs;
-        for (auto const& [tab, target] : targets) {
-            // A tab starts where it is drawn now, or as nothing at its place if it is new.
+        int edge = 0;
+        for (int index = 0; index < count(); ++index) {
+            auto* tab = m_tab_widget->tab(index);
+            if (!tab)
+                continue;
+
             auto settled = m_settled_tab_rects.get(tab);
             if (!settled.has_value()) {
-                start_rects.set(tab, QRect { target.left(), target.top(), 0, target.height() });
-                start_end_rooms.set(tab, *target_end_rooms.get(tab));
+                // Open at the old boundary between neighbors. An appended tab grows in from the right edge.
+                start_rects.set(tab, QRect { edge, 0, 0, HORIZONTAL_TAB_HEIGHT });
                 opening_tabs.set(tab);
                 continue;
             }
-            // NB: A tab that was still opening keeps opening.
-            if (m_layout_animation_progress < 1.0 && m_opening_tabs.contains(tab))
-                opening_tabs.set(tab);
-            // NB: A tab that becomes or stops being the first or last one gains or loses the room at the end of the strip
-            //     as it moves, so what of it is drawn stays in place.
-            auto settled_end_room = m_settled_tab_end_rooms.get(tab).value_or({});
-            auto start_end_room = m_layout_animation_start_end_rooms.get(tab);
-            if (m_layout_animation_progress < 1.0 && start_end_room.has_value()) {
-                auto p = m_layout_animation_progress;
-                start_end_rooms.set(tab, { start_end_room->left + ((settled_end_room.left - start_end_room->left) * p), start_end_room->right + ((settled_end_room.right - start_end_room->right) * p) });
-            } else {
-                start_end_rooms.set(tab, settled_end_room);
+
+            auto rect = *settled;
+            if (m_layout_animation_progress < 1.0) {
+                if (m_opening_tabs.contains(tab))
+                    opening_tabs.set(tab);
+                if (auto start = m_layout_animation_start_rects.get(tab); start.has_value())
+                    rect = interpolate_tab_rect(*start, rect, m_layout_animation_progress);
             }
-            auto start = m_layout_animation_start_rects.get(tab);
-            if (m_layout_animation_progress < 1.0 && start.has_value()) {
-                auto p = m_layout_animation_progress;
-                auto mix = [p](int a, int b) { return qRound(a + ((b - a) * p)); };
-                start_rects.set(tab, QRect { mix(start->left(), settled->left()), mix(start->top(), settled->top()), mix(start->width(), settled->width()), mix(start->height(), settled->height()) });
-            } else {
-                start_rects.set(tab, *settled);
-            }
+            start_rects.set(tab, rect);
+            edge = rect.right() + 1;
         }
         m_layout_animation_start_rects = AK::move(start_rects);
-        m_layout_animation_start_end_rooms = AK::move(start_end_rooms);
         m_opening_tabs = AK::move(opening_tabs);
         m_layout_animation_progress = 0.0;
         m_layout_animation->stop();
@@ -2288,7 +2023,6 @@ void TabBar::update_layout_animation()
     }
 
     m_settled_tab_rects = AK::move(targets);
-    m_settled_tab_end_rooms = AK::move(target_end_rooms);
     m_settled_tab_count = count();
 }
 
@@ -2304,25 +2038,7 @@ QRect TabBar::animated_tab_rect(int index, QRect const& target) const
         return target;
 
     // NB: The start is where the tab was in the tab bar, before any scrolling.
-    auto from = start->translated(-m_scroll_offset, 0).adjusted(0, HORIZONTAL_TAB_TOP_INSET, 0, 0);
-    auto p = m_layout_animation_progress;
-    auto mix = [p](int a, int b) { return qRound(a + ((b - a) * p)); };
-    return { mix(from.left(), target.left()), mix(from.top(), target.top()), mix(from.width(), target.width()), mix(from.height(), target.height()) };
-}
-
-HorizontalTabEndRoom TabBar::horizontal_tab_end_room(int index) const
-{
-    auto settled = settled_horizontal_tab_end_room(index, count());
-    if (m_layout_animation_progress >= 1.0 || !m_tab_widget)
-        return settled;
-    auto* tab = m_tab_widget->tab(index);
-    if (!tab)
-        return settled;
-    auto start = m_layout_animation_start_end_rooms.get(tab);
-    if (!start.has_value())
-        return settled;
-    auto p = m_layout_animation_progress;
-    return { start->left + ((settled.left - start->left) * p), start->right + ((settled.right - start->right) * p) };
+    return interpolate_tab_rect(start->translated(-m_scroll_offset, 0), target, m_layout_animation_progress);
 }
 
 void TabBar::did_replace_tab(Tab const& old_tab, Tab& new_tab)
@@ -2339,9 +2055,7 @@ void TabBar::did_replace_tab(Tab const& old_tab, Tab& new_tab)
             map.set(&new_tab, value.release_value());
     };
     move_entry(m_settled_tab_rects);
-    move_entry(m_settled_tab_end_rooms);
     move_entry(m_layout_animation_start_rects);
-    move_entry(m_layout_animation_start_end_rooms);
     if (m_opening_tabs.remove(&old_tab))
         m_opening_tabs.set(&new_tab);
 
@@ -2370,15 +2084,18 @@ void TabBar::prepare_for_tab_removal(int index)
         render(&painter, QPoint(), QRegion(rect), {});
         m_tab_painted_unselected = -1;
     }
-    m_closing_tab = ClosingTab { AK::move(image), rect.translated(m_scroll_offset, 0) };
+    m_closing_tab = ClosingTab { AK::move(image), rect.translated(m_scroll_offset, 0), index };
 }
 
-// The closing tab shrinks toward its start as the tabs after it close the gap.
+// Both neighbors can grow as a block closes. Keep the fading snapshot in the gap between them.
 QRect TabBar::closing_tab_rect() const
 {
     if (!m_closing_tab.has_value() || m_layout_animation_progress >= 1.0)
         return {};
     auto rect = m_closing_tab->rect.translated(-m_scroll_offset, 0);
+    auto index = m_closing_tab->index;
+    if (index > 0 && index <= count())
+        rect.moveLeft(animated_tab_rect(index - 1, visual_tab_rect(index - 1)).right() + 1);
     rect.setWidth(qRound(rect.width() * (1.0 - m_layout_animation_progress)));
     return rect;
 }
@@ -2406,34 +2123,6 @@ qreal TabBar::selection_of(int index) const
     return 0.0;
 }
 
-// A horizontal tab's content is padded within its card, or within its body once it is selected. It moves between the
-// two as the selection cross-fades.
-QRectF TabBar::horizontal_tab_contents_rect(int index, QRect const& tab_rect) const
-{
-    // NB: A tab's contents keep their place as it is selected, while only its background grows around them.
-    auto end_room = horizontal_tab_end_room(index);
-    auto card = horizontal_tab_card_shape_rect(QRectF(tab_rect), end_room);
-    auto padding_scale = horizontal_tab_padding_scale(QRectF(tab_rect), end_room);
-    return card.adjusted(HORIZONTAL_TAB_CONTENT_LEFT_PADDING * padding_scale, 0, -HORIZONTAL_TAB_CONTENT_RIGHT_PADDING * padding_scale, 0);
-}
-
-int TabBar::horizontal_tabs_end_offset() const
-{
-    // NB: The strip also ends further along while it grows to hold a tab dragged in from another window.
-    auto drop_preview_growth = qRound(current_strip_growth());
-    if (count() == 0 || m_layout_animation_progress >= 1.0)
-        return drop_preview_growth;
-    // NB: A tab that opens starts out as nothing, so the tab before it may end further along.
-    auto animated_end = closing_tab_rect().isEmpty() ? NumericLimits<int>::min() : closing_tab_rect().right();
-    auto settled_end = NumericLimits<int>::min();
-    for (int index = 0; index < count(); ++index) {
-        auto target = visual_tab_rect(index);
-        animated_end = max(animated_end, animated_tab_rect(index, target).right());
-        settled_end = max(settled_end, target.right());
-    }
-    return animated_end - settled_end + drop_preview_growth;
-}
-
 QRect TabBar::shifted_tab_rect(int index) const
 {
     auto tab_rect = animated_tab_rect(index, visual_tab_rect(index));
@@ -2446,15 +2135,12 @@ QRect TabBar::shifted_tab_rect(int index) const
     };
 }
 
-// The card a dragged tab is drawn as. A horizontal tab's card is the selected tab's body, which starts a little below
-// the top of the tab, and leaves out the room for its foot at either end of the strip. A vertical tab's card is the
-// selected tab's own card, which is inset from the tab's row.
 QRect TabBar::tab_drag_card_rect(int index) const
 {
     auto tab_rect = visual_tab_rect(index);
     switch (tab_layout()) {
     case TabLayout::Horizontal:
-        return horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index)).toAlignedRect();
+        return tab_rect;
     case TabLayout::VerticalCollapsed:
         return collapsed_vertical_tab_shape_rect(tab_rect);
     case TabLayout::VerticalExpanded:
@@ -2467,7 +2153,7 @@ qreal TabBar::tab_drag_card_radius() const
 {
     switch (tab_layout()) {
     case TabLayout::Horizontal:
-        return HORIZONTAL_SELECTED_TAB_RADIUS;
+        return HORIZONTAL_TAB_DRAG_RADIUS;
     case TabLayout::VerticalCollapsed:
         return COLLAPSED_VERTICAL_TAB_RADIUS;
     case TabLayout::VerticalExpanded:
@@ -2990,7 +2676,7 @@ bool TabBar::pinned_tabs_are_tiles() const
 QRect TabBar::visual_tab_rect(int index) const
 {
     if (tab_layout() == TabLayout::Horizontal)
-        return horizontal_tab_rect_in_strip(*this, index).translated(-m_scroll_offset, 0).adjusted(0, HORIZONTAL_TAB_TOP_INSET, 0, 0);
+        return horizontal_tab_rect_in_strip(*this, index).translated(-m_scroll_offset, 0);
 
     if (index < 0 || index >= count())
         return {};
@@ -3021,15 +2707,7 @@ int TabBar::tab_index_at(QPoint const& position) const
     if (tab_layout() == TabLayout::Horizontal) {
         if (position.x() < 0 || position.x() >= width())
             return -1;
-        auto index = horizontal_tab_at_strip_position(*this, position + QPoint(m_scroll_offset, 0));
-        // NB: The room for the selected tab's foot at either end of the strip is not part of the tab, so a press there
-        //     drags the window, as one elsewhere on the empty strip does.
-        if (index >= 0) {
-            auto body = horizontal_selected_tab_body_rect(QRectF(visual_tab_rect(index)), horizontal_tab_end_room(index));
-            if (position.x() < body.left() || position.x() >= body.right())
-                return -1;
-        }
-        return index;
+        return horizontal_tab_at_strip_position(*this, position + QPoint(m_scroll_offset, 0));
     }
 
     if (position.x() < 0 || position.x() >= width() || position.y() < 0 || position.y() >= height())
@@ -3187,7 +2865,6 @@ void TabBar::update_tab_button_geometry()
         return shows_speaker;
     };
 
-    // The buttons of a horizontal tab are centered on its card, rather than on the whole tab.
     auto button_y_in = [](QWidget* button, QRectF const& card) {
         auto button_height = button->size().isEmpty() ? button->sizeHint().height() : button->height();
         return qRound(card.center().y() - (button_height / 2.0));
@@ -3207,20 +2884,20 @@ void TabBar::update_tab_button_geometry()
         for (int index = 0; index < count(); ++index) {
             auto is_dragged = index == dragged_index;
             auto tab_rect = shifted_tab_rect(index);
-            auto shape_rect = horizontal_tab_card_shape_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
-            QWidget* left_button = tab_audio_button(index);
-            prepare_button(left_button, TabBarButton::Placement::Tab);
+            auto shape_rect = QRectF(tab_rect);
+            QWidget* speaker = tab_audio_button(index);
+            prepare_button(speaker, TabBarButton::Placement::Tab);
             auto* microphone = microphone_indicator(index);
             prepare_button(microphone, TabBarButton::Placement::Tab);
             auto* camera = camera_indicator(index);
             prepare_button(camera, TabBarButton::Placement::Tab);
 
             if (index < pinned_count) {
-                auto shows_speaker = center_indicators_in(camera, microphone, left_button, shape_rect);
-                for (auto* indicator : { static_cast<QWidget*>(camera), static_cast<QWidget*>(microphone), left_button }) {
+                auto shows_speaker = center_indicators_in(camera, microphone, speaker, shape_rect);
+                for (auto* indicator : { static_cast<QWidget*>(camera), static_cast<QWidget*>(microphone), speaker }) {
                     if (!indicator)
                         continue;
-                    auto is_shown = indicator != left_button || shows_speaker;
+                    auto is_shown = indicator != speaker || shows_speaker;
                     if (auto visible = is_shown && !is_dragged && is_in_view(indicator); indicator->isVisible() != visible)
                         indicator->setVisible(visible);
                 }
@@ -3228,27 +2905,22 @@ void TabBar::update_tab_button_geometry()
             }
 
             auto is_selected = index == currentIndex();
-            auto content_rect = horizontal_tab_contents_rect(index, tab_rect);
+            auto content_rect = horizontal_tab_contents_rect(tab_rect);
             // NB: A tab shows its buttons once it has grown to its width.
             auto is_growing = is_growing_horizontal_tab(index, tab_rect);
 
-            // The close button ends the tab's content, and shows on every tab, so nothing on a tab changes as it is
-            // hovered.
             auto* close_button = tab_close_button(index);
             prepare_button(close_button, TabBarButton::Placement::Tab);
-            auto trailing_edge = qRound(content_rect.right());
             if (close_button) {
-                QPoint close_button_position { trailing_edge - close_button->width(), button_y_in(close_button, shape_rect) };
-                // NB: A tab too narrow for its favicon beside the close button, such as one opening or closing, or one
-                //     of many in a full strip, has none, unless it is selected (see
-                //     horizontal_tab_close_button_replaces_favicon()).
-                auto has_room = horizontal_tab_has_room_for_favicon_before(close_button_position.x(), content_rect.left());
-                auto replaces_favicon = horizontal_tab_close_button_replaces_favicon(content_rect, *close_button, is_selected, left_button || microphone || camera);
+                QPoint close_button_position { qRound(content_rect.left()), button_y_in(close_button, shape_rect) };
+                auto has_room = tab_rect.width() >= horizontal_tab_width_with_close_button(speaker, microphone, camera);
+                // A narrow selected tab can temporarily show the close button in place of its favicon.
+                auto replaces_favicon = !has_room && is_selected && !speaker && !microphone && !camera && qRound(content_rect.width()) >= close_button->width();
                 if (replaces_favicon)
                     close_button_position.setX(horizontal_tab_close_button_x_in_favicon_place(content_rect, *close_button));
                 if (close_button->pos() != close_button_position)
                     close_button->move(close_button_position);
-                auto show_close_button = !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
+                auto show_close_button = index == m_hovered_tab_index && !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
                 // NB: A close button that stood in the favicon's place hides at once as its tab is deselected, rather
                 //     than fading out over the favicon.
                 if (!show_close_button && !has_room && close_button->isVisible())
@@ -3257,24 +2929,22 @@ void TabBar::update_tab_button_geometry()
                 // NB: A close button that takes the favicon's place shows at once, rather than fading in where the
                 //     favicon has already gone.
                 close_button->set_revealed(show_close_button, replaces_favicon ? TabBarButton::Reveal::AtOnce : TabBarButton::Reveal::Fade);
-                if (has_room)
-                    trailing_edge = close_button_position.x() - HORIZONTAL_TAB_CLOSE_BUTTON_GAP;
             }
 
-            // The speaker of a tab playing audio sits left of the close button's slot, then the microphone and the
-            // camera of a tab using them, which start from the speaker's slot without it. A tab too narrow for all of
-            // them leaves the speaker out, so that it never hides which tabs use the microphone or the camera.
+            // The speaker stays at the right edge, with capture indicators to its left. Capture takes priority
+            // if the tab is too narrow for all three.
+            auto trailing_edge = qRound(content_rect.right());
             auto speaker_slot_left = trailing_edge - TAB_AUDIO_BUTTON_SIZE;
-            auto shows_speaker = left_button && trailing_edge - tab_indicators_width(true, microphone != nullptr, camera != nullptr) >= content_rect.left();
-            if (left_button) {
-                QPoint position { trailing_edge - left_button->width(), button_y_in(left_button, shape_rect) };
-                if (left_button->pos() != position)
-                    left_button->move(position);
-                if (auto visible = shows_speaker && !is_dragged && !is_growing && is_in_view(left_button); left_button->isVisible() != visible)
-                    left_button->setVisible(visible);
+            auto shows_speaker = speaker && trailing_edge - tab_indicators_width(true, microphone != nullptr, camera != nullptr) >= content_rect.left();
+            if (speaker) {
+                QPoint position { trailing_edge - speaker->width(), button_y_in(speaker, shape_rect) };
+                if (speaker->pos() != position)
+                    speaker->move(position);
+                if (auto visible = shows_speaker && !is_dragged && !is_growing && is_in_view(speaker); speaker->isVisible() != visible)
+                    speaker->setVisible(visible);
             }
             // Without the speaker, the first of them sits in the middle of the speaker's slot.
-            auto x = shows_speaker ? left_button->x() : speaker_slot_left + ((TAB_AUDIO_BUTTON_SIZE + TAB_BUTTON_ICON_SIZE) / 2);
+            auto x = shows_speaker ? speaker->x() : speaker_slot_left + ((TAB_AUDIO_BUTTON_SIZE + TAB_BUTTON_ICON_SIZE) / 2);
             for (auto* indicator : { microphone, camera }) {
                 if (!indicator)
                     continue;
@@ -3307,18 +2977,13 @@ void TabBar::update_tab_button_geometry()
         if (button_size.isEmpty())
             return;
 
-        // The close button's circle shares its center with the round end of the card it sits in. The speaker sits
-        // before the close button while it shows, and in its place otherwise. The microphone sits before the speaker,
-        // and the camera before the microphone or the speaker, while they show, and each takes the speaker's place
-        // otherwise.
-        // NB: A QRect's right() is its last column, one short of its right edge.
+        // The close button and the speaker sit at opposite ends of the row.
         auto* close_button = tab_close_button(index);
         auto* speaker = tab_audio_button(index);
         auto* microphone = microphone_indicator(index);
         auto end_radius = shape_rect.height() / 2;
-        auto x = shape_rect.right() + 1 - end_radius - (button_size.width() / 2);
-        if (button != close_button && close_button && close_button->isVisible())
-            x = close_button->x() - SIDEBAR_ROW_BUTTON_GAP - ((SIDEBAR_ROW_AUDIO_BUTTON_SIZE + button_size.width()) / 2);
+        auto center_x = button == close_button ? shape_rect.left() + end_radius : shape_rect.right() + 1 - end_radius;
+        auto x = center_x - button_size.width() / 2;
         QWidget* indicator_after = nullptr;
         if (button == microphone)
             indicator_after = speaker;
@@ -3332,8 +2997,9 @@ void TabBar::update_tab_button_geometry()
 
         // The expanded layout is also used at narrow widths during hover expansion. Keep buttons from covering the
         // favicon while the sidebar grows.
-        auto icon_left = shape_rect.left() + VERTICAL_TAB_CONTENT_LEADING_INSET;
-        auto has_room_for_icon = x - 6 >= icon_left + TAB_ICON_SIZE;
+        auto has_room_for_icon = button == close_button
+            ? x + button_size.width() + TAB_CONTENT_BUTTON_GAP + TAB_ICON_SIZE <= shape_rect.right() + 1 - TAB_CONTENT_HORIZONTAL_INSET
+            : sidebar_tab_icon_left(shape_rect, close_button, m_tab_widget) + TAB_ICON_SIZE + TAB_CONTENT_BUTTON_GAP <= x;
 
         // NB: Move a button before showing it. Shown where it was, under the pointer, it would take a hover that it
         //     keeps at its new place until the pointer moves.
@@ -3525,7 +3191,11 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_new_tab_button->setFocusPolicy(Qt::NoFocus);
     m_new_tab_button->installEventFilter(this);
 
-    // The all-tabs button follows the sidebar's side, and sits beside the Ladybird button with horizontal tabs.
+#if defined(AK_OS_MACOS)
+    m_sharing_buttons = new PageSharingButtons(*this);
+#endif
+
+    // The all-tabs button follows the sidebar or sits at the end of the navigation toolbar.
     auto* all_tabs_button = new ChromeHeaderButton(this);
     all_tabs_button->set_size(ALL_TABS_BUTTON_SIZE);
     m_all_tabs_button = all_tabs_button;
@@ -3567,7 +3237,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     });
     m_bookmarks_menu_button->hide();
 
-    // The buttons move together on the left. With the sidebar on the right, only the all-tabs button follows it.
+    // The Ladybird button and all-tabs button move together in a left sidebar.
     m_ladybird_buttons = new QWidget(this);
     auto* ladybird_buttons_layout = new QHBoxLayout(m_ladybird_buttons);
     // Keep the Ladybird button at the start of the group while the layout gives up the all-tabs button's space.
@@ -3591,7 +3261,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
         // NB: The room for the traffic lights takes in the gap after them, so the gap goes along with them.
         m_window_controls = create_window_controls_spacer(*this, "LadybirdTabStripWindowControls", { NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + LADYBIRD_BUTTON_TRAFFIC_LIGHTS_GAP - LADYBIRD_BUTTON_FOCUS_RING_ROOM, HORIZONTAL_TAB_HEIGHT });
     } else {
-        auto window_control_buttons = create_window_control_buttons(*this, "LadybirdTabStripWindowControls", { 16, 16 }, { HORIZONTAL_WINDOW_CONTROL_HEIGHT, HORIZONTAL_WINDOW_CONTROL_HEIGHT });
+        auto window_control_buttons = create_window_control_buttons(*this, "LadybirdTabStripWindowControls", { 16, 16 }, { SIDEBAR_WINDOW_CONTROL_SIZE, SIDEBAR_WINDOW_CONTROL_SIZE });
         m_window_controls = window_control_buttons.container;
         m_minimize_window_button = window_control_buttons.minimize;
         m_maximize_window_button = window_control_buttons.maximize;
@@ -3601,17 +3271,17 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
 
     recreate_icons();
 
-    m_tab_bar_row = new QWidget(this);
+    m_tab_bar_row = new QWidget(m_page_column);
     m_tab_bar_row->setProperty(MOVES_WINDOW_ON_PRESS_PROPERTY, true);
     m_tab_bar_row->setObjectName("LadybirdTabStrip");
     m_tab_bar_row->setAcceptDrops(true);
     m_tab_bar_row_layout = new QHBoxLayout(m_tab_bar_row);
     m_tab_bar_row->installEventFilter(this);
-    // NB: The tab bar is given a fixed width that fills the row whenever there are enough tabs, so the row's minimum
-    //     width would be the window's current width. Keep it out of the window's minimum size, or the window could only
-    //     be narrowed by the row's few spare pixels at each step of a resize. The tab bar is fitted to the new width,
-    //     and update_tab_layout() gives the row the minimum width its controls need.
-    m_tab_bar_row->setSizePolicy(QSizePolicy::Ignored, m_tab_bar_row->sizePolicy().verticalPolicy());
+    m_tab_bar_row_layout->setContentsMargins(0, 0, 0, 0);
+    m_tab_bar_row_layout->setSpacing(0);
+    m_tab_bar_row->setFixedHeight(HORIZONTAL_TAB_HEIGHT);
+    // Overflowing tabs scroll inside the strip without increasing the window's minimum width.
+    m_tab_bar_row->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 
     m_vertical_tabs_content = new QWidget(this);
     m_vertical_tabs_content_layout = new QHBoxLayout(m_vertical_tabs_content);
@@ -3682,6 +3352,10 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_vertical_tabs_hover_expand_timer->setSingleShot(true);
     m_vertical_tabs_hover_expand_timer->setTimerType(Qt::PreciseTimer);
     connect(m_vertical_tabs_hover_expand_timer, &QTimer::timeout, this, [this]() {
+#if defined(AK_OS_MACOS)
+        if (m_sharing_buttons->is_picker_open())
+            return;
+#endif
         if (cursor_is_over_vertical_tabs())
             set_vertical_tabs_hover_expanded(true);
     });
@@ -3909,6 +3583,18 @@ void TabWidget::forget_view_of(Tab& tab)
 
 void TabWidget::show_page_of(Tab* tab)
 {
+#if defined(AK_OS_MACOS)
+    // Follow this window's selected page, including in-page navigations, never the address being edited.
+    disconnect(m_sharing_url_connection);
+    if (tab && tab->is_loaded()) {
+        m_sharing_buttons->set_page_url(tab->url());
+        m_sharing_url_connection = connect(tab, &Tab::url_changed, m_sharing_buttons, [this, tab] {
+            m_sharing_buttons->set_page_url(tab->url());
+        });
+    } else {
+        m_sharing_buttons->set_page_url({});
+    }
+#endif
     if (!tab || !tab->is_loaded()) {
         m_page_host->show_view(nullptr);
         return;
@@ -4007,8 +3693,7 @@ void TabWidget::set_window_controls_visible(bool visible)
     update_toolbar_window_controls_visibility();
     update_tab_chrome_visibility();
     update_tab_layout();
-    // NB: The sidebar's top row and a strip with controls on the left keep room for the controls when they are shown.
-    if (changed && (m_tab_bar->tab_layout() != TabLayout::Horizontal || (!use_native_macos_window_controls() && window_controls_on_left())))
+    if (changed && m_vertical_tabs_enabled)
         rebuild_layout();
 }
 
@@ -4028,6 +3713,8 @@ void TabWidget::set_vertical_tabs_enabled(bool enabled)
     if (!m_vertical_tabs_enabled)
         set_vertical_tabs_hover_expanded(false);
     m_toolbar->set_vertical_tabs_enabled(enabled);
+    // A hover reveal must leave horizontal tabs below bookmarks and keep both rows clickable.
+    m_bookmarks_bar->set_overlay_on_hover(enabled);
     rebuild_layout();
 }
 
@@ -4474,8 +4161,7 @@ void TabWidget::dragMoveEvent(QDragMoveEvent* event)
     accept_tab_drag(event, this);
 }
 
-// A tab dropped elsewhere in the tab strip's area, such as past the new tab button, lands at the nearest end of the
-// strip.
+// A drop outside the tabs lands at the nearest end of the strip.
 void TabWidget::dropEvent(QDropEvent* event)
 {
     accept_tab_drop(event, m_tab_bar->drop_index_at(m_tab_bar->mapFrom(this, event->position().toPoint())));
@@ -4483,9 +4169,6 @@ void TabWidget::dropEvent(QDropEvent* event)
 
 bool TabWidget::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == m_tab_bar && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
-        place_horizontal_new_tab_button();
-
     if (watched == m_vertical_tab_bar_column && event->type() == QEvent::Resize)
         place_sidebar_toggle_in_corner();
 
@@ -4530,10 +4213,6 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
 
     if (watched == window() && event->type() == QEvent::Leave)
         defer_update_vertical_tabs_hover_expanded();
-
-    // The window's top margin can change without moving the tab bar within the strip.
-    if (event->type() == QEvent::ContentsRectChange && watched == window() && m_new_tab_button)
-        place_horizontal_new_tab_button();
 
     if (event->type() == QEvent::Resize) {
         if (auto* current = as_if<Tab>(m_stacked_widget->currentWidget()); current && current->is_loaded() && watched == &current->view())
@@ -4759,6 +4438,10 @@ bool TabWidget::cursor_is_over_vertical_tabs() const
     // The sidebar stays open while its bookmarks menu or one of its submenus is in use.
     if (m_bookmarks_menu_button->isVisible() && m_bookmarks_menu->isVisible())
         return true;
+#if defined(AK_OS_MACOS)
+    if (m_sharing_buttons->is_picker_open())
+        return true;
+#endif
 
     if (m_vertical_tab_bar_column->underMouse() || m_tab_bar->underMouse() || m_new_tab_button->underMouse())
         return true;
@@ -4793,14 +4476,14 @@ int TabWidget::vertical_tabs_layout_width() const
 
 bool TabWidget::should_show_window_controls_in_tab_toolbar() const
 {
-    return m_window_controls_visible && m_tab_bar->tab_layout() != TabLayout::Horizontal && !vertical_tabs_hold_window_controls() && !toolbar_is_in_sidebar();
+    return m_window_controls_visible && !vertical_tabs_hold_window_controls() && !toolbar_is_in_sidebar();
 }
 
 // The expanded sidebar holds the window controls when they are on its side. With everything in the sidebar, they stay
 // on the left so they remain visible without a toolbar row and keep their place as the sidebar toggles.
 bool TabWidget::vertical_tabs_hold_window_controls() const
 {
-    return m_window_controls_visible && m_vertical_tabs_expanded && (window_controls_are_on_left() != vertical_tabs_are_on_right());
+    return m_window_controls_visible && m_vertical_tabs_enabled && m_vertical_tabs_expanded && (window_controls_are_on_left() != vertical_tabs_are_on_right());
 }
 
 // The Ladybird button keeps clear of the controls held by the expanded sidebar.
@@ -4970,7 +4653,6 @@ void TabWidget::rebuild_layout()
         rebuild_layout_for_horizontal_tabs();
         rebuild_page_column();
 
-        m_main_layout->addWidget(m_tab_bar_row);
         m_main_layout->addWidget(m_page_column, 1);
         m_page_column->show();
         m_vertical_tabs_content->hide();
@@ -4987,77 +4669,23 @@ void TabWidget::rebuild_layout()
 
 void TabWidget::rebuild_layout_for_horizontal_tabs()
 {
-    m_tab_bar_row->setMinimumHeight(HORIZONTAL_TAB_STRIP_HEIGHT);
-    m_tab_bar_row_layout->setSpacing(0);
-    // NB: Without the traffic lights, the Ladybird button starts the strip, and its room for its focus ring takes part of
-    //     the strip's margin.
-    auto leading_margin = HORIZONTAL_TAB_STRIP_LEADING_MARGIN - (use_native_macos_window_controls() ? 0 : LADYBIRD_BUTTON_FOCUS_RING_ROOM);
-    auto trailing_margin = HORIZONTAL_TAB_STRIP_TRAILING_MARGIN;
-    if (!use_native_macos_window_controls() && window_controls_on_left() && m_window_controls_visible)
-        swap(leading_margin, trailing_margin);
-    m_tab_bar_row_layout->setContentsMargins(leading_margin, 0, trailing_margin, 0);
+    m_tab_bar_row_layout->addWidget(m_tab_bar);
 
+    // Keep buttons in the toolbar so the tabs can share the entire width of the window.
+    auto* buttons = static_cast<QBoxLayout*>(m_toolbar->trailing_sidebar_slot().layout());
+#if defined(AK_OS_MACOS)
+    m_sharing_buttons->set_vertical(false);
+    buttons->insertWidget(0, m_sharing_buttons, 0, Qt::AlignVCenter);
+    m_sharing_buttons->show();
+#endif
     set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_EXPANDED_PROPERTY, false);
     set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_BUTTON_PROPERTY, true);
-    m_new_tab_button->setFixedSize(HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE, HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE);
+    m_new_tab_button->setFixedSize(m_new_tab_button->sizeHint());
     m_new_tab_button->setIconSize(QSize(HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE, HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE));
-    m_new_tab_button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-
-    // NB: The tabs sit on the bottom of the strip, so the selected tab meets the toolbar however tall the strip is.
-    // NB: The new tab button is placed by place_horizontal_new_tab_button(), as its gap is measured from the last tab
-    //     rather than from that tab's room for its foot. The row leaves room for it after the tab bar.
-    m_new_tab_button->setParent(m_tab_bar_row);
+    buttons->addWidget(m_new_tab_button, 0, Qt::AlignVCenter);
+    buttons->addWidget(m_all_tabs_button, 0, Qt::AlignVCenter);
     m_new_tab_button->show();
-    auto new_tab_button_room = HORIZONTAL_NEW_TAB_BUTTON_GAP - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_SIZE + horizontal_tab_strip_drag_space();
-    // The Ladybird button comes first after the traffic lights, and first on the strip where the window controls are
-    // on the other side. The all-tabs button follows it.
-    // NB: The first tab's room for its foot takes part of the gap after the all-tabs button.
-    m_ladybird_buttons->setParent(m_tab_bar_row);
-    // NB: The buttons sit at the bottom of the tab row, and the Ladybird button's tile is centered in the strip.
-    m_ladybird_button->set_tile_vertical_offset(HORIZONTAL_WINDOW_ITEM_CENTER - HORIZONTAL_TAB_TOP_INSET - (m_ladybird_button->sizeHint().height() / 2));
-    m_ladybird_buttons->show();
-    auto add_ladybird_buttons = [&] {
-        m_tab_bar_row_layout->addWidget(m_ladybird_buttons, 0, Qt::AlignBottom);
-        m_tab_bar_row_layout->addSpacing(LADYBIRD_BUTTONS_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM);
-    };
-    if (window_controls_on_left())
-        m_tab_bar_row_layout->addWidget(m_window_controls, 0, use_native_macos_window_controls() ? Qt::AlignVCenter : Qt::AlignBottom);
-    add_ladybird_buttons();
-    m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
-    m_tab_bar_row_layout->addSpacing(new_tab_button_room);
-    m_tab_bar_row_layout->addStretch(1);
-    if (!window_controls_on_left())
-        m_tab_bar_row_layout->addWidget(m_window_controls, 0, Qt::AlignBottom);
-    place_horizontal_new_tab_button();
-}
-
-void TabWidget::place_horizontal_new_tab_button()
-{
-    if (m_tab_bar->tab_layout() != TabLayout::Horizontal)
-        return;
-
-    // The button is centered on the middle of the tabs, like everything else on the strip.
-    auto tab_bar_geometry = m_tab_bar->geometry();
-    // NB: While tabs open and close, the button follows the end of the tabs, rather than the end of the tab bar. The bar
-    //     already grows to hold tabs that end beyond where they settle (see update_tab_layout()).
-    auto x = tab_bar_geometry.right() + 1 - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_GAP + min(0, m_tab_bar->horizontal_tabs_end_offset());
-    // NB: The buttons are centered on the tabs' cards, which the strip's line runs through.
-    auto card_height = HORIZONTAL_TAB_HEIGHT - HORIZONTAL_TAB_TOP_INSET - HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET - HORIZONTAL_TAB_CARD_SHAPE_BOTTOM_INSET;
-    auto nominal_top = tab_bar_geometry.top() + HORIZONTAL_TAB_TOP_INSET + HORIZONTAL_TAB_CARD_SHAPE_TOP_INSET
-        + ((card_height - HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE) / 2);
-    // Let the button reach the top of the strip when the window has no resize frame.
-    auto hit_top = window()->contentsMargins().top() == 0 ? 0 : nominal_top;
-    m_new_tab_button->setFixedHeight(HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE + nominal_top - hit_top);
-    m_new_tab_button->move(x + ((HORIZONTAL_NEW_TAB_BUTTON_SIZE - m_new_tab_button->width()) / 2), hit_top);
-    m_new_tab_button->raise();
-}
-
-// NB: Where the strip ends at the window's edge, its margin there is part of the free space.
-int TabWidget::horizontal_tab_strip_drag_space() const
-{
-    if (window_controls_on_left())
-        return HORIZONTAL_TAB_STRIP_DRAG_SPACE - m_tab_bar_row_layout->contentsMargins().right();
-    return HORIZONTAL_TAB_STRIP_DRAG_SPACE;
+    m_all_tabs_button->setVisible(m_show_all_tabs_button);
 }
 
 static constexpr size_t RECENTLY_CLOSED_LIMIT = 5;
@@ -5287,7 +4915,10 @@ void TabWidget::place_all_tabs_and_sidebar_toggle()
     if ((!toolbar_is_in_sidebar() || bookmarks_travel) && m_bookmarks_menu_button->parentWidget() != m_vertical_tab_bar_column)
         m_bookmarks_menu_button->setParent(m_vertical_tab_bar_column);
 
-    if (m_tab_bar->tab_layout() != TabLayout::Horizontal && vertical_tabs_are_on_right()) {
+    if (m_tab_bar->tab_layout() == TabLayout::Horizontal)
+        return;
+
+    if (vertical_tabs_are_on_right()) {
         auto& slot = m_toolbar->trailing_sidebar_slot();
         auto* slot_layout = static_cast<QBoxLayout*>(slot.layout());
 
@@ -5353,9 +4984,9 @@ void TabWidget::place_toolbar_sidebar_buttons()
     if (!on_right || !m_vertical_tabs_expanded)
         m_toolbar->restore_trailing_sidebar_slot();
 
-    trailing_slot.setVisible(m_tab_bar_visible && on_right && (m_show_all_tabs_button || m_show_sidebar_button));
+    trailing_slot.setVisible(m_tab_bar_visible && (!is_vertical || (on_right && (m_show_all_tabs_button || m_show_sidebar_button))));
 
-    if (!m_tab_bar_visible || !is_vertical || (m_vertical_tabs_expanded && !on_right)) {
+    if (!m_tab_bar_visible || (is_vertical && m_vertical_tabs_expanded && !on_right)) {
         slot.hide();
         return;
     }
@@ -5363,11 +4994,10 @@ void TabWidget::place_toolbar_sidebar_buttons()
     auto* slot_layout = static_cast<QBoxLayout*>(slot.layout());
     if (m_ladybird_buttons->parentWidget() != &slot) {
         m_ladybird_buttons->setParent(&slot);
-        m_ladybird_button->set_tile_vertical_offset(0);
         slot_layout->insertWidget(0, m_ladybird_buttons, 0, Qt::AlignVCenter);
     }
 
-    if (!sidebar_toggle_stays_in_corner() && !on_right) {
+    if (is_vertical && !sidebar_toggle_stays_in_corner() && !on_right) {
         if (m_vertical_tabs_toggle_button->parentWidget() != &slot) {
             m_vertical_tabs_toggle_button->setParent(&slot);
             m_vertical_tabs_toggle_button->set_size(COLLAPSED_VERTICAL_TABS_TOGGLE_BUTTON_SIZE);
@@ -5466,7 +5096,6 @@ void TabWidget::rebuild_layout_for_vertical_tabs()
     if (m_vertical_tabs_expanded) {
         if (!vertical_tabs_are_on_right()) {
             m_ladybird_buttons->setParent(m_vertical_tab_bar_column);
-            m_ladybird_button->set_tile_vertical_offset(0);
             m_ladybird_buttons->show();
         }
 
@@ -5495,6 +5124,10 @@ void TabWidget::rebuild_layout_for_vertical_tabs()
 
     m_vertical_tab_bar_column_layout->addWidget(m_tab_bar);
     m_vertical_tab_bar_column_layout->addWidget(m_new_tab_button, 0, vertical_tabs_are_on_right() ? Qt::AlignRight : Qt::AlignLeft);
+#if defined(AK_OS_MACOS)
+    m_vertical_tab_bar_column_layout->addWidget(m_sharing_buttons, 0, Qt::AlignHCenter);
+    m_sharing_buttons->show();
+#endif
     m_vertical_tab_bar_column_layout->addStretch(1);
 
     // The toolbar's other buttons sit at the bottom of the sidebar that holds it.
@@ -5579,13 +5212,14 @@ void TabWidget::rebuild_page_column()
     add_page_to_page_column();
 }
 
-// The notification bars and then the bookmarks bar head the page, unless the bookmarks bar only shows over the page
-// while the pointer is near the toolbar. The tab performance monitor's row ends the column.
+// In horizontal mode the bookmarks bar and tab strip sit between the URL field and the page.
 void TabWidget::add_page_to_page_column()
 {
     m_page_column_layout->addWidget(m_notification_bar_column);
     if (!m_bookmarks_bar->shows_over_page())
         m_page_column_layout->addWidget(m_bookmarks_bar);
+    if (!m_vertical_tabs_enabled)
+        m_page_column_layout->addWidget(m_tab_bar_row);
     m_page_row = new QHBoxLayout;
     m_page_row->setSpacing(0);
     m_page_column_layout->addLayout(m_page_row, 1);
@@ -5811,6 +5445,9 @@ int TabWidget::vertical_tabs_tab_width() const
 void TabWidget::update_vertical_tabs_button_layout()
 {
     auto expanded = vertical_tabs_effectively_expanded();
+#if defined(AK_OS_MACOS)
+    m_sharing_buttons->set_vertical(!expanded);
+#endif
     set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_BUTTON_PROPERTY, true);
     set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_EXPANDED_PROPERTY, expanded);
     auto tab_width = vertical_tabs_tab_width();
@@ -5843,28 +5480,7 @@ void TabWidget::update_tab_layout()
     update_vertical_tabs_resize_handle();
     update_vertical_tabs_content_separator();
 
-    // Everything on the strip but the tab bar: its margins, the window controls, and the new tab button with its gap.
-    auto margins = m_tab_bar_row_layout->contentsMargins();
-    auto controls_width = margins.left() + margins.right() + HORIZONTAL_NEW_TAB_BUTTON_GAP - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_SIZE + horizontal_tab_strip_drag_space();
-    controls_width += m_ladybird_buttons->sizeHint().width() + LADYBIRD_BUTTONS_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM;
-    // NB: This is the room the window controls need, and not their width, which shrinks along with a strip that is too
-    //     narrow for them. The minimum width below would then follow it down.
-    if (!m_window_controls->isHidden())
-        controls_width += m_window_controls->sizeHint().expandedTo(m_window_controls->minimumSize()).width();
-
-    auto available_for_tabs = width() - controls_width;
-    auto pinned_count = m_tab_bar->pinned_tab_count();
-
-    // NB: The tab strip has no minimum width from its contents (see the constructor), so it keeps the window wide enough
-    //     for its controls and one narrow tab with a minimum of its own.
-    m_tab_bar_row->setMinimumWidth(controls_width + HORIZONTAL_TAB_FAVICON_ONLY_WIDTH + (2 * HORIZONTAL_TAB_END_ROOM));
-
-    m_tab_bar->set_available_width(available_for_tabs);
-
-    auto tabs_width = m_tab_bar->horizontal_pinned_tabs_width() + ((m_tab_bar->count() - pinned_count) * HORIZONTAL_TAB_MAX_WIDTH) + (2 * HORIZONTAL_TAB_END_ROOM);
-    auto tab_bar_width = min(available_for_tabs, tabs_width + max(0, m_tab_bar->horizontal_tabs_end_offset()));
-    m_tab_bar->setFixedWidth(max(0, tab_bar_width));
-    place_horizontal_new_tab_button();
+    m_tab_bar->set_available_width(width());
 }
 
 void TabWidget::update_tab_button_visibility()
@@ -5899,8 +5515,7 @@ void TabWidget::update_tab_chrome_visibility()
 {
     auto tab_layout = m_tab_bar->tab_layout();
     auto is_horizontal = tab_layout == TabLayout::Horizontal;
-    auto show_top_row = m_tab_bar_visible && is_horizontal;
-    m_tab_bar_row->setVisible(show_top_row);
+    m_tab_bar_row->setVisible(m_tab_bar_visible && is_horizontal);
     m_toolbar->setVisible(m_tab_bar_visible);
     m_toolbar_placeholder->setVisible(m_tab_bar_visible && m_toolbar_follows_page_column);
     m_vertical_tab_bar_column->setVisible(m_tab_bar_visible && !is_horizontal);
@@ -5909,10 +5524,10 @@ void TabWidget::update_tab_chrome_visibility()
 
     auto show_window_controls = m_window_controls_visible
         && m_tab_bar_visible
-        && (is_horizontal || (!use_native_macos_window_controls() && (vertical_tabs_hold_window_controls() || toolbar_is_in_sidebar())));
+        && !use_native_macos_window_controls() && (vertical_tabs_hold_window_controls() || toolbar_is_in_sidebar());
     if (m_window_controls_reveal) {
         // NB: Without a toolbar row or a tab strip, nothing holds the window controls, so they stay out of sight.
-        if (show_window_controls && !is_horizontal && !vertical_tabs_hold_window_controls()) {
+        if (show_window_controls && !vertical_tabs_hold_window_controls()) {
             m_window_controls_reveal->hold(*m_window_controls);
             return;
         }
@@ -5929,6 +5544,9 @@ void TabWidget::recreate_icons()
     m_new_tab_button->setIcon(create_chrome_icon(ChromeIcon::NewTab, Theme::chrome_palette(*this), activity));
     m_all_tabs_button->setIcon(create_chrome_icon(ChromeIcon::AllTabs, Theme::chrome_palette(*this), activity));
     m_bookmarks_menu_button->setIcon(create_chrome_icon(ChromeIcon::Bookmarks, Theme::chrome_palette(*this), activity));
+#if defined(AK_OS_MACOS)
+    m_sharing_buttons->update_icons();
+#endif
     update_window_button_icons();
 }
 
@@ -6227,8 +5845,7 @@ void TabBarButton::paintEvent(QPaintEvent*)
     auto icon_pixmap = icon().pixmap(iconSize(), devicePixelRatioF(), icon_mode);
     option.icon = {};
 
-    // Every tab shows its close button, so the ones on the other tabs are dimmed, but on the hovered and the selected
-    // tabs, and on the button under the pointer. With increased contrast, none are.
+    // Keep the sidebar's inactive close buttons quiet unless contrast is increased.
     // NB: The icon is dimmed as a whole, rather than drawn in a lighter color, so that it steps back as far on every
     //     surface it sits on.
     auto is_hovered = isDown() || (underMouse() && rect().contains(mapFromGlobal(QCursor::pos())));

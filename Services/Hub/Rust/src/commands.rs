@@ -621,6 +621,7 @@ impl Handler for Rc<Service> {
 
     view_commands! { accepting_input {
         view_replace_context_menu_misspelling => ViewReplaceContextMenuMisspelling,
+        view_fill_login => ViewFillLogin,
         view_do_context_menu_media_action => ViewDoContextMenuMediaAction,
         view_copy_context_menu_image => ViewCopyContextMenuImage,
         view_click_extension_menu_item => ViewClickExtensionMenuItem,

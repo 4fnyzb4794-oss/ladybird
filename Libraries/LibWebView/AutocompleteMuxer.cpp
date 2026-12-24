@@ -7,6 +7,7 @@
 #include <AK/Array.h>
 #include <AK/CharacterTypes.h>
 #include <AK/HashMap.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
 #include <AK/Utf8View.h>
 #include <LibURL/Parser.h>
@@ -80,10 +81,17 @@ static Optional<String> decode_query_parameter_value(StringView value)
     return result.release_value();
 }
 
-// The search terms of a page of the search engine's results, when the page shows nothing but the results for them.
-static Optional<String> search_terms_of_results_page(URL::URL const& url, URL::URL const& results_url)
+enum class SearchResultsUse {
+    Autocomplete,
+    SwitchEngine,
+};
+
+// Autocomplete must preserve a link to filtered results. When explicitly switching engines, only the terms carry over.
+static Optional<String> search_terms_of_results_page(URL::URL const& url, URL::URL const& results_url, SearchResultsUse use)
 {
-    if (!results_url.query().has_value() || url.fragment().has_value() || !url.query().has_value())
+    if (!results_url.query().has_value() || !url.query().has_value())
+        return {};
+    if (use == SearchResultsUse::Autocomplete && url.fragment().has_value())
         return {};
     if (url.scheme() != results_url.scheme() || url.port() != results_url.port() || url.serialize_path() != results_url.serialize_path())
         return {};
@@ -116,7 +124,7 @@ static Optional<String> search_terms_of_results_page(URL::URL const& url, URL::U
                 return {};
         } else if (auto fixed_index = fixed_parameters.find_first_index(parameter); fixed_index.has_value()) {
             fixed_parameters.remove(*fixed_index);
-        } else if (!is_tracking_query_parameter(name) && !is_search_bookkeeping_query_parameter(name, value)) {
+        } else if (use == SearchResultsUse::Autocomplete && !is_tracking_query_parameter(name) && !is_search_bookkeeping_query_parameter(name, value)) {
             return {};
         }
     }
@@ -127,6 +135,39 @@ static Optional<String> search_terms_of_results_page(URL::URL const& url, URL::U
     if (trimmed_terms.is_empty())
         return {};
     return MUST(String::from_utf8(trimmed_terms));
+}
+
+Optional<SearchQuery> search_query_from_results_page(URL::URL const& url, ReadonlySpan<SearchEngine> custom_engines)
+{
+    if (!url.query().has_value() || !url.scheme().is_one_of("http"sv, "https"sv) || url.includes_credentials())
+        return {};
+
+    // The address bar checks every navigation. Parse the built-in templates once, and read custom ones from
+    // the current settings so an edit takes effect on an already open page.
+    struct ResultsPage {
+        String engine_name;
+        URL::URL url;
+    };
+    static NeverDestroyed<Vector<ResultsPage> const> builtins { [] {
+        Vector<ResultsPage> pages;
+        for (auto const& engine : builtin_search_engines()) {
+            if (auto url = URL::Parser::basic_parse(engine.query_url); url.has_value())
+                pages.append({ engine.name, url.release_value() });
+        }
+        return pages;
+    }() };
+    for (auto const& page : *builtins) {
+        if (auto terms = search_terms_of_results_page(url, page.url, SearchResultsUse::SwitchEngine); terms.has_value())
+            return SearchQuery { page.engine_name, terms.release_value() };
+    }
+    for (auto const& engine : custom_engines) {
+        auto results_url = URL::Parser::basic_parse(engine.query_url);
+        if (!results_url.has_value())
+            continue;
+        if (auto terms = search_terms_of_results_page(url, *results_url, SearchResultsUse::SwitchEngine); terms.has_value())
+            return SearchQuery { engine.name, terms.release_value() };
+    }
+    return {};
 }
 
 // NB: Search terms are raw phrases, so case is folded beyond ASCII: "über" starts a word of "Über alles".
@@ -160,7 +201,7 @@ void show_search_results_pages_as_searches(StringView query, Vector<Autocomplete
         auto url = URL::Parser::basic_parse(suggestion.text);
         if (!url.has_value())
             continue;
-        auto terms = search_terms_of_results_page(*url, *results_url);
+        auto terms = search_terms_of_results_page(*url, *results_url, SearchResultsUse::Autocomplete);
         // NB: A results page stays a page unless the query starts a word of its terms, so one found only by its address
         //     or title is not shown as a search.
         if (!terms.has_value() || !folded_query_starts_a_word_of(folded_query, *terms))

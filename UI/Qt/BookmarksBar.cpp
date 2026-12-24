@@ -6,6 +6,7 @@
 
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/Vector.h>
 #include <LibWebView/Application.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkStore.h>
@@ -592,6 +593,42 @@ void BookmarksBar::show_context_menu_for_items(QPoint position, ReadonlySpan<Str
 
     auto& menu = Application::bookmarks().create_context_menu_for_items(*this, item_ids, AK::move(on_move), AK::move(on_delete));
     execute_context_menu_later(m_context_menu, menu, position);
+}
+
+bool BookmarksBar::event(QEvent* event)
+{
+    auto handled = QToolBar::event(event);
+    if (first_is_one_of(event->type(), QEvent::Resize, QEvent::Show, QEvent::LayoutRequest))
+        center_bookmarks();
+    return handled;
+}
+
+void BookmarksBar::center_bookmarks()
+{
+    // Let Qt decide which items fit, then center the visible group without moving the overflow button.
+    auto available = rect();
+    if (m_overflow_button && !m_overflow_button->isHidden()) {
+        if (isRightToLeft())
+            available.setLeft(m_overflow_button->geometry().right() + 1);
+        else
+            available.setRight(m_overflow_button->geometry().left() - 1);
+    }
+
+    QRect bounds;
+    Vector<QWidget*, 16> items;
+    for (int i = 0; i < layout()->count(); ++i) {
+        auto* item = layout()->itemAt(i)->widget();
+        if (!item || item->isHidden())
+            continue;
+        bounds = bounds.united(item->geometry());
+        items.append(item);
+    }
+    if (bounds.isEmpty() || bounds.width() >= available.width())
+        return;
+
+    auto offset = available.center().x() - bounds.center().x();
+    for (auto* item : items)
+        item->move(item->x() + offset, item->y());
 }
 
 bool BookmarksBar::eventFilter(QObject* object, QEvent* event)
@@ -1526,12 +1563,13 @@ void BookmarksBarContainer::set_suppressed(bool suppressed)
 
 bool BookmarksBarContainer::shows_over_page() const
 {
-    return Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnHover;
+    return m_overlay_on_hover && Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnHover;
 }
 
 bool BookmarksBarContainer::can_expand_on_hover() const
 {
-    return !m_suppressed && shows_over_page() && m_page_stack.isVisible() && m_toolbar.isVisible() && !window()->isFullScreen()
+    return !m_suppressed && Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnHover
+        && m_page_stack.isVisible() && m_toolbar.isVisible() && !window()->isFullScreen()
         && !(m_tab && m_tab->is_loaded() && m_tab->location_edit().property("autocompleteOpen").toBool());
 }
 
@@ -1613,19 +1651,20 @@ void BookmarksBarContainer::update_geometry()
             || (show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && m_tab && m_tab->url() == settings.new_tab_page_url()));
 
     auto full_height = m_bar->sizeHint().height();
-    auto height = on_hover
-        ? min(qRound(full_height * m_hover_expand_progress), m_page_stack.height())
-        : full_height;
+    auto overlay = shows_over_page();
+    auto height = on_hover ? qRound(full_height * m_hover_expand_progress) : full_height;
+    if (overlay)
+        height = min(height, m_page_stack.height());
 
     // Clip the full-height toolbar as it slides down, keeping its buttons at their normal size throughout the reveal.
     setFixedHeight(height);
-    if (on_hover)
+    if (overlay)
         setGeometry(m_page_stack.x(), m_page_stack.y(), m_page_stack.width(), height);
     m_bar->setGeometry(0, height - full_height, width(), full_height);
-    set_view_overlay_height(on_hover && visible ? height : 0);
+    set_view_overlay_height(overlay && visible ? height : 0);
     setVisible(visible);
 
-    if (on_hover && visible) {
+    if (overlay && visible) {
         raise();
 
         // A newly shown page can place its native view above the bar even when the bar is already the topmost widget.

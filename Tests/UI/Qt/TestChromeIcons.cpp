@@ -35,6 +35,27 @@ TEST_CASE(every_chrome_icon_draws_at_every_device_pixel_ratio)
     }
 }
 
+TEST_CASE(sharing_icons_use_only_the_requested_color)
+{
+    for (auto icon : { Ladybird::ChromeIcon::Share, Ladybird::ChromeIcon::AirDrop }) {
+        for (auto scale : Ladybird::ICON_DEVICE_PIXEL_RATIOS) {
+            // A solid red tint leaves no green or blue from the original white or blue artwork.
+            auto pixmap = Ladybird::create_chrome_icon_pixmap(icon, Qt::red, scale);
+            EXPECT_EQ(pixmap.devicePixelRatio(), scale);
+            auto image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            bool matches_tint = true;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    auto pixel = image.pixel(x, y);
+                    matches_tint &= pixel == qRgba(qAlpha(pixel), 0, 0, qAlpha(pixel));
+                }
+            }
+            EXPECT(matches_tint);
+            EXPECT(qAlpha(image.pixel(0, 0)) == 0);
+        }
+    }
+}
+
 // How far the drawing is from its own mirror image, as the largest difference in the opacity of a pixel.
 static int distance_from_mirror_image(QPixmap const& pixmap)
 {

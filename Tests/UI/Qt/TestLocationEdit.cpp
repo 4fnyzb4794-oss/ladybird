@@ -16,6 +16,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QListView>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -84,6 +85,89 @@ void commit_text(Ladybird::LocationEdit& field, QString const& text)
     QCoreApplication::sendEvent(&field, &event);
 }
 
+}
+
+TEST_CASE(switching_search_engines_repeats_the_query_without_changing_the_default)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    settings.set_search_engine_settings({ .engine = settings.find_search_engine_by_name("DuckDuckGo"sv), .suggestions = true });
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    field.resize(560, 28);
+    window.show();
+    window.activateWindow();
+    QCoreApplication::processEvents();
+    field.clearFocus();
+
+    auto* button = field.findChild<QToolButton*>("LadybirdLocationSearchSwitch");
+    VERIFY(button);
+    auto original_margin = field.textMargins().right();
+    Vector<String> destinations;
+    field.on_navigation = [&](String input, Optional<URL::URL> url, WebView::OmniboxDestinationKind kind) {
+        VERIFY(url.has_value());
+        EXPECT_EQ(input, url->serialize());
+        EXPECT_EQ(kind, WebView::OmniboxDestinationKind::URL);
+        destinations.append(url->serialize());
+    };
+    field.set_url(URL::Parser::basic_parse("https://duckduckgo.com/?t=browser&q=C%2B%2B+caf%C3%A9+%26+tea&ia=web"sv));
+    EXPECT(button->isVisible());
+    EXPECT(button->text() == "Google");
+    EXPECT(field.textMargins().right() > original_margin);
+    EXPECT(destinations.is_empty());
+    settings.set_appearance({ .show_domain_only = true });
+    EXPECT(field.text() == QStringLiteral("duckduckgo.com"));
+    button->click();
+    EXPECT_EQ(destinations.size(), 1u);
+    EXPECT_EQ(destinations.last(), "https://www.google.com/search?q=C%2B%2B%20caf%C3%A9%20%26%20tea"sv);
+    EXPECT(button->text() == "DuckDuckGo");
+    button->click();
+    EXPECT_EQ(destinations.size(), 2u);
+    EXPECT_EQ(destinations.last(), "https://duckduckgo.com/?q=C%2B%2B%20caf%C3%A9%20%26%20tea"sv);
+    EXPECT_EQ(settings.search_engine_settings().engine->name, "DuckDuckGo"sv);
+    EXPECT(settings.search_engine_settings().suggestions);
+
+    field.setFocus();
+    EXPECT(button->isHidden());
+    field.clearFocus();
+    EXPECT(button->isVisible());
+    field.set_url_is_hidden(true);
+    EXPECT(button->isHidden());
+    field.set_url_is_hidden(false);
+    field.set_url(URL::Parser::basic_parse("https://example.com/?q=not-a-search"sv));
+    EXPECT(button->isHidden());
+    EXPECT_EQ(field.textMargins().right(), original_margin);
+}
+
+TEST_CASE(search_switch_menu_uses_configured_engines_and_keeps_url_like_terms_as_searches)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    field.resize(220, 28);
+    window.show();
+    QCoreApplication::processEvents();
+    field.clearFocus();
+    field.set_url(URL::Parser::basic_parse("https://duckduckgo.com/?q=setup.py"sv));
+    auto* button = field.findChild<QToolButton*>("LadybirdLocationSearchSwitch");
+    VERIFY(button && button->isVisible());
+    EXPECT_EQ(button->popupMode(), QToolButton::InstantPopup);
+    settings.add_custom_search_engine({ "Example"_string, "https://example.test/find?term=%s"_string });
+    auto* menu = button->menu();
+    VERIFY(menu);
+    menu->popup(button->mapToGlobal(button->rect().bottomLeft()));
+    QAction* custom = nullptr;
+    for (auto* action : menu->actions()) {
+        EXPECT(action->text() != "DuckDuckGo");
+        if (action->text() == "Example")
+            custom = action;
+    }
+    VERIFY(custom);
+    menu->close();
+    custom->trigger();
+    EXPECT_EQ(field.url()->serialize(), "https://example.test/find?term=setup.py"sv);
+    EXPECT(button->isVisible());
+    settings.remove_custom_search_engine(settings.find_search_engine_by_name("Example"sv).value());
+    EXPECT(button->isHidden());
 }
 
 TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)
@@ -318,6 +402,77 @@ TEST_CASE(whole_address_is_copied_encoded_before_a_click_shows_it_in_full)
     }
 }
 
+TEST_CASE(domain_only_setting_updates_idle_addresses_and_preserves_the_full_url)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    QCoreApplication::processEvents();
+    field.clearFocus();
+
+    field.set_url(URL::Parser::basic_parse("https://www.example.com/stra%C3%9Fe?q=1#top"sv));
+    EXPECT(field.text() == QStringLiteral("example.com/straße?q=1#top"));
+    settings.set_appearance({ .show_domain_only = true });
+    EXPECT(field.text() == QStringLiteral("example.com"));
+
+    field.setFocus(Qt::ShortcutFocusReason);
+    QCoreApplication::processEvents();
+    EXPECT(field.text() == QStringLiteral("https://www.example.com/straße?q=1#top"));
+    EXPECT(field.selectedText() == field.text());
+    field.copy_selected_text();
+    EXPECT(QGuiApplication::clipboard()->text() == QStringLiteral("https://www.example.com/stra%C3%9Fe?q=1#top"));
+    field.clearFocus();
+    EXPECT(field.text() == QStringLiteral("example.com"));
+
+    auto restored = WebView::Settings::create_from_json(settings.serialize_json());
+    Ladybird::LocationEdit second_field(&window, restored, make<TestSuggestionProvider>());
+    second_field.set_url(URL::Parser::basic_parse("https://docs.example.com:8443/guide"sv));
+    EXPECT(second_field.text() == QStringLiteral("docs.example.com:8443"));
+    second_field.set_url(URL::Parser::basic_parse("http://example.com/path"sv));
+    EXPECT(second_field.text() == QStringLiteral("example.com"));
+    EXPECT(static_cast<QToolButton&>(second_field.site_settings_button()).text() == QStringLiteral("Not secure"));
+
+    field.set_in_sidebar(true);
+    settings.set_appearance({ .show_domain_only = false });
+    EXPECT(field.text() == QStringLiteral("example.com"));
+    field.set_in_sidebar(false);
+    EXPECT(field.text() == QStringLiteral("example.com/straße?q=1#top"));
+}
+
+TEST_CASE(domain_only_setting_preserves_mouse_selection_and_parked_edits)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    settings.set_appearance({ .show_domain_only = true });
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    QCoreApplication::processEvents();
+    field.clearFocus();
+
+    field.set_url(URL::Parser::basic_parse("https://user@www.example.com/path"sv));
+    EXPECT(field.text() == QStringLiteral("example.com"));
+    field.setFocus(Qt::MouseFocusReason);
+    field.setSelection(0, 7);
+    QMouseEvent release { QEvent::MouseButtonRelease, QPointF { 1, 1 }, QPointF { 1, 1 }, Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
+    QCoreApplication::sendEvent(&field, &release);
+    EXPECT(field.text() == QStringLiteral("https://user@www.example.com/path"));
+    EXPECT(field.selectedText() == QStringLiteral("example"));
+
+    // Even a draft identical to the shortened address belongs to the user.
+    field.selectAll();
+    commit_text(field, QStringLiteral("example.com"));
+    field.setSelection(2, 4);
+    field.park_editing_session();
+    field.clearFocus();
+    settings.set_appearance({ .show_domain_only = false });
+    field.setFocus();
+    EXPECT(field.text() == QStringLiteral("example.com"));
+    EXPECT(field.selectedText() == QStringLiteral("ampl"));
+}
+
 TEST_CASE(host_that_starts_with_right_to_left_text_is_shown_with_its_scheme)
 {
     auto settings = WebView::Settings::create_from_json(JsonObject {});
@@ -327,7 +482,7 @@ TEST_CASE(host_that_starts_with_right_to_left_text_is_shown_with_its_scheme)
     window.activateWindow();
     QCoreApplication::processEvents();
     field.clearFocus();
-    field.set_shows_host_only(true);
+    field.set_in_sidebar(true);
 
     field.set_url(URL::Parser::basic_parse("https://www.example.com/path"sv));
     EXPECT(field.text() == QStringLiteral("example.com"));

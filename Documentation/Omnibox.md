@@ -339,6 +339,16 @@ dark and light themes.
 The popup displays at most six rows before scrolling. Rows with a title use two lines; URL-only and
 search rows use one. Selection and pointer hover have separate visual treatments.
 
+## Switching search engines
+
+On a DuckDuckGo results page, click **Google** in the address bar to repeat the search in the same
+tab. On Google results, the button switches back to DuckDuckGo. The arrow lists the other built-in
+and custom engines. In a narrow address bar, click the search icon to open that menu.
+
+The button appears when the page URL matches an engine's results template and contains a single
+nonempty search term parameter. Only the terms carry over. The destination uses the chosen engine's
+own URL template, and the default engine and suggestion settings stay unchanged.
+
 ## Settings
 
 Remote search suggestions are controlled by the autocomplete-engine setting. Disabling suggestions

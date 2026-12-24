@@ -21,6 +21,10 @@
 #include <QGuiApplication>
 #include <QMenu>
 
+#if defined(AK_OS_MACOS)
+#    include <UI/Qt/PasswordManagerMac.h>
+#endif
+
 namespace Ladybird {
 
 using WebView::ContextMenuKind;
@@ -201,6 +205,19 @@ static QMenu& create_page_context_menu(WebContentView& view, ContextMenuRequest 
     }
     menu->addSeparator();
     add_text_edit_actions(*menu, view_id, request.is_editable, request.selected_text.has_value());
+#if defined(AK_OS_MACOS)
+    if (request.login_origin.has_value()) {
+        add_menu_action(*menu, "Fill Saved Login…"sv, [view_id, menu_id = request.id, origin = *request.login_origin] {
+            choose_saved_login(origin, [view_id, menu_id, origin](Utf16String const& username, Utf16String const& password) {
+                auto* active_view = Application::the().active_view();
+                if (!active_view || active_view->view_id() != view_id || active_view->url().origin().serialize() != origin)
+                    return;
+                if (auto* hub = HubConnection::the_if_connected())
+                    hub->async_view_fill_login(view_id, menu_id, origin, username, password);
+            });
+        });
+    }
+#endif
     menu->addSeparator();
     add_search_action(*menu, view_id, request.selected_text);
     add_copy_link_to_highlight_action(*menu, view, request);

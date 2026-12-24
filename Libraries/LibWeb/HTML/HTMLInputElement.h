@@ -83,6 +83,9 @@ public:
     Utf16String value() const;
     WebIDL::ExceptionOr<void> set_value(Utf16View);
 
+    bool can_fill_login() const;
+    void fill_login(Utf16String const& username, Utf16String const& password);
+
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     bool run_input_step(DOM::RustFFI::InputStep, bool flag, DOM::Node* other);
     Utf16String input_string(DOM::RustFFI::InputString);

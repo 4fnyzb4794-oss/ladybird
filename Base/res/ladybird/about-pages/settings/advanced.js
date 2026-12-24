@@ -103,10 +103,6 @@ function loadConfigVariables(settings) {
 
     const configVariables = settings.configVariableDefinitions || [];
     configVariables.forEach(variable => {
-        // This one has its own switch on the Feedback tab.
-        if (variable.name === "ui.toolbar.show_feedback_button") {
-            return;
-        }
         // This one has its own switch on the Appearance tab.
         if (variable.name === "ui.window.use_client_side_decorations") {
             return;

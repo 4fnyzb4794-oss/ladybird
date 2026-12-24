@@ -83,9 +83,16 @@ struct ViewImplementation::PendingContextMenu {
         Optional<String> image_mime_type;
     };
 
+    struct Login {
+        Web::HTML::CrossProcessId document_id;
+        Web::UniqueNodeID field_id;
+        String origin;
+    };
+
     u64 id { 0 };
     Optional<Link> link;
     Optional<Resource> resource;
+    Optional<Login> login;
 };
 
 static HashMap<u64, ViewImplementation*>& all_views()
@@ -542,6 +549,8 @@ void ViewImplementation::did_change_ongoing_navigation(Badge<CanonicalNavigable>
 void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
 {
     m_page_translation->did_change_active_document();
+    if (m_pending_context_menu && m_pending_context_menu->login.has_value())
+        m_pending_context_menu = nullptr;
     // A prompt the document that asked has left behind goes unanswered: the user ignored it.
     ignore_pending_permission_prompts();
     cancel_paste_confirmation();
@@ -6468,6 +6477,8 @@ void ViewImplementation::send_context_menu_request(ContextMenuRequest request, G
             request.link_url = m_pending_context_menu->link->navigation.descriptor.url;
         if (m_pending_context_menu->resource.has_value())
             request.resource_url = m_pending_context_menu->resource->navigation.descriptor.url;
+        if (m_pending_context_menu->login.has_value())
+            request.login_origin = m_pending_context_menu->login->origin;
     }
 
     request.extension_menus = ExtensionMenus::menus_for(*this, request, selected_text, selection_page);
@@ -6486,6 +6497,41 @@ void ViewImplementation::replace_context_menu_misspelling(Utf16String const& rep
 {
     if (m_spelling_context_menu_page && m_spelling_context_menu_page->is_open())
         m_spelling_context_menu_page->async_replace_context_menu_misspelling(replacement);
+}
+
+Optional<String> ViewImplementation::login_origin() const
+{
+    if (!has_traversable() || is_private() == IsPrivate::Yes || traversable().has_uncommitted_navigation())
+        return {};
+    if (traversable().system_visibility_state() != Web::HTML::VisibilityState::Visible)
+        return {};
+    auto const& document = traversable().active_document();
+    if (!document.host() || document.host() != traversable().display_page() || document.is_the_browsers_own())
+        return {};
+
+    // Derive the site from the committed top-level document, never from a renderer-supplied URL or the address bar.
+    auto const& url = traversable().active_document_url();
+    if (url.scheme() != "https"sv || url.includes_credentials() || !document.origin().is_same_origin(url.origin()))
+        return {};
+    auto host = url.serialized_host().to_byte_string();
+    for (auto const& exception : session().trusted_certificates) {
+        if (exception.host == host && exception.port == url.port_or_default())
+            return {};
+    }
+    return document.origin().serialize();
+}
+
+void ViewImplementation::fill_login(u64 context_menu_id, String const& origin, Utf16String const& username, Utf16String const& password)
+{
+    // The account picker and system authentication can outlive the page or the menu that opened them.
+    if (!m_pending_context_menu || m_context_menu_request_id != context_menu_id || m_pending_context_menu->id != context_menu_id)
+        return;
+    if (!m_pending_context_menu->login.has_value())
+        return;
+    auto login = m_pending_context_menu->login.release_value();
+    if (origin != login.origin || login_origin() != origin || traversable().active_document().id() != login.document_id)
+        return;
+    page().async_fill_login(login.document_id, login.field_id, origin, username, password);
 }
 
 void ViewImplementation::copy_context_menu_image()
@@ -6769,7 +6815,7 @@ void ViewImplementation::prepare_inspect_element(Gfx::IntPoint content_position)
     }));
 }
 
-void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id)
+void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Web::UniqueNodeID> password_field_id, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id)
 {
     auto request_id = ++m_context_menu_request_id;
     request_text_fragment_url(text_fragment_generation_id);
@@ -6777,6 +6823,13 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
     m_spelling_context_menu_page = requesting_page;
 
     m_pending_context_menu = nullptr;
+    if (password_field_id.has_value()) {
+        if (auto origin = login_origin(); origin.has_value() && &requesting_page == &page()) {
+            m_pending_context_menu = make<PendingContextMenu>();
+            m_pending_context_menu->id = request_id;
+            m_pending_context_menu->login = PendingContextMenu::Login { traversable().active_document().id(), *password_field_id, origin.release_value() };
+        }
+    }
     auto weak_this = make_weak_ptr();
     auto makes_link_to_highlight = text_fragment_generation_id.has_value();
     // NB: The menu lists the guesses for a misspelled word, so it waits for them.

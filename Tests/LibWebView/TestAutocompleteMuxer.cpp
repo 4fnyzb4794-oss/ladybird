@@ -5,6 +5,7 @@
  */
 
 #include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/AutocompleteMuxer.h>
 #include <LibWebView/OmniboxEngagement.h>
 #include <LibWebView/SearchEngine.h>
@@ -358,6 +359,62 @@ TEST_CASE(typed_address_keeps_its_text_when_merged_with_a_history_row_and_a_book
 static Optional<WebView::SearchEngine> duckduckgo()
 {
     return WebView::builtin_search_engines().first_matching([](auto const& engine) { return engine.name == "DuckDuckGo"sv; }).copy();
+}
+
+TEST_CASE(switching_engines_extracts_only_the_search_terms)
+{
+    auto search = WebView::search_query_from_results_page(URL::Parser::basic_parse("https://www.duckduckgo.com/?t=browser&q=C%2B%2B+caf%C3%A9+%26+tea&ia=images#top"sv).release_value());
+    VERIFY(search.has_value());
+    EXPECT_EQ(search->engine_name, "DuckDuckGo"sv);
+    EXPECT_EQ(search->terms, "C++ café & tea"sv);
+
+    search = WebView::search_query_from_results_page(URL::Parser::basic_parse("https://google.com/search?client=example&q=setup.py&sourceid=browser"sv).release_value());
+    VERIFY(search.has_value());
+    EXPECT_EQ(search->engine_name, "Google"sv);
+    EXPECT_EQ(search->terms, "setup.py"sv);
+
+    search = WebView::search_query_from_results_page(URL::Parser::basic_parse("https://search.yahoo.com/search?p=one%2520two"sv).release_value());
+    VERIFY(search.has_value());
+    EXPECT_EQ(search->terms, "one%20two"sv);
+}
+
+TEST_CASE(switching_engines_recognizes_every_builtin_search_template)
+{
+    auto terms = "C++ 100% #&=?/ café 🌱"sv;
+    for (auto const& engine : WebView::builtin_search_engines()) {
+        auto url = URL::Parser::basic_parse(engine.format_search_query_for_navigation(terms)).release_value();
+        auto search = WebView::search_query_from_results_page(url);
+        VERIFY(search.has_value());
+        EXPECT_EQ(search->engine_name, engine.name);
+        EXPECT_EQ(search->terms, terms);
+    }
+}
+
+TEST_CASE(switching_engines_requires_an_unambiguous_query_on_a_results_page)
+{
+    for (auto url : {
+             "https://duckduckgo.com/"sv,
+             "https://duckduckgo.com/?q=++"sv,
+             "https://duckduckgo.com/?q=first&q=second"sv,
+             "https://duckduckgo.com/?q=%FF"sv,
+             "https://duckduckgo.com/ac/?q=not-a-search"sv,
+             "https://duckduckgo.com.example.org/?q=other"sv,
+             "https://user@duckduckgo.com/?q=other"sv,
+             "https://duckduckgo.com:8443/?q=other"sv,
+             "https://www.google.com/url?q=redirect"sv,
+         }) {
+        EXPECT(!WebView::search_query_from_results_page(URL::Parser::basic_parse(url).release_value()).has_value());
+    }
+}
+
+TEST_CASE(switching_engines_respects_custom_search_templates)
+{
+    Vector<WebView::SearchEngine> engines { { "Example"_string, "https://example.test/find?scope=all&term=%s"_string } };
+    auto search = WebView::search_query_from_results_page(URL::Parser::basic_parse("https://example.test/find?term=one+two&scope=all"sv).release_value(), engines);
+    VERIFY(search.has_value());
+    EXPECT_EQ(search->engine_name, "Example"sv);
+    EXPECT_EQ(search->terms, "one two"sv);
+    EXPECT(!WebView::search_query_from_results_page(URL::Parser::basic_parse("https://example.test/find?term=other"sv).release_value(), engines).has_value());
 }
 
 TEST_CASE(a_results_page_of_the_search_engine_shows_as_its_search)

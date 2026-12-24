@@ -216,6 +216,7 @@ static constexpr int LOCATION_PILL_HORIZONTAL_PADDING = 16;
 // The zoom chip is at least wide enough for any zoom level up to 999%, so it keeps its width as the level changes.
 static constexpr int LOCATION_ZOOM_CHIP_MIN_WIDTH = 54;
 static constexpr int LOCATION_ZOOM_CHIP_GAP = 3;
+static constexpr int LOCATION_SEARCH_SWITCH_MIN_FIELD_WIDTH = 300;
 // The translate button's pulse while a download runs: one breath, and how far it fades.
 static constexpr int TRANSLATE_PULSE_DURATION_MS = 1600;
 static constexpr qreal TRANSLATE_PULSE_MINIMUM_OPACITY = 0.3;
@@ -363,12 +364,18 @@ static Vector<InUseChip*> create_in_use_chips(QWidget* parent)
     return chips;
 }
 
+static StringView quick_search_target(WebView::SearchQuery const& search)
+{
+    return search.engine_name == "Google"sv ? "DuckDuckGo"sv : "Google"sv;
+}
+
 LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, NonnullOwnPtr<WebView::OmniboxSuggestionProvider> suggestion_provider)
     : NativeTextEditingLineEdit(parent)
     , WebView::SettingsObserver(settings)
     , m_settings(settings)
     , m_omnibox(AK::move(suggestion_provider))
     , m_autocomplete(new Autocomplete(this))
+    , m_shows_host_only(settings.appearance().show_domain_only)
 {
     setObjectName("LadybirdLocationEdit");
     setMinimumHeight(28);
@@ -473,6 +480,36 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
             on_zoom_requested();
     });
 
+    m_search_switch_button = new QToolButton(this);
+    m_search_switch_button->setObjectName("LadybirdLocationSearchSwitch");
+    m_search_switch_button->setIconSize({ 14, 14 });
+    m_search_switch_button->setFixedHeight(LOCATION_PILL_HEIGHT);
+    m_search_switch_button->setAutoRaise(true);
+    m_search_switch_button->setFocusPolicy(Qt::NoFocus);
+    m_search_switch_button->setCursor(Qt::ArrowCursor);
+    m_search_switch_button->hide();
+    connect(m_search_switch_button, &QToolButton::clicked, this, [this] {
+        if (m_page_search.has_value() && m_search_switch_button->popupMode() == QToolButton::MenuButtonPopup)
+            switch_search_engine(quick_search_target(*m_page_search));
+    });
+
+    auto* search_menu = new QMenu(m_search_switch_button);
+    m_search_switch_button->setMenu(search_menu);
+    connect(search_menu, &QMenu::aboutToShow, this, [this, search_menu] {
+        search_menu->clear();
+        if (!m_page_search.has_value())
+            return;
+        for (auto engines : { WebView::builtin_search_engines(), m_settings.custom_search_engines() }) {
+            for (auto const& engine : engines) {
+                if (engine.name == m_page_search->engine_name)
+                    continue;
+                search_menu->addAction(escape_ampersands(qstring_from_ak_string(engine.name)), this, [this, name = engine.name] {
+                    switch_search_engine(name);
+                });
+            }
+        }
+    });
+
     m_in_use_chips = create_in_use_chips(this);
     for (auto* chip : m_in_use_chips) {
         chip->on_size_change = [this] {
@@ -500,7 +537,7 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
     }
     update_in_use_chip_icons();
 
-    for (auto* button : { m_leading_icon_button, m_trailing_action_button, m_translate_button, m_zoom_indicator_button })
+    for (auto* button : { m_leading_icon_button, m_trailing_action_button, m_translate_button, m_zoom_indicator_button, m_search_switch_button })
         button->installEventFilter(this);
     for (auto* chip : m_in_use_chips)
         chip->installEventFilter(this);
@@ -686,6 +723,7 @@ void LocationEdit::slide_site_settings_knobs(qreal travel)
 void LocationEdit::update_trailing_action_visibility()
 {
     m_trailing_action_button->setVisible(m_trailing_action_button->defaultAction() && !m_is_editing_location && !m_url_is_hidden);
+    update_search_switch_button();
     update_translate_button();
     update_zoom_indicator();
     update_text_margins();
@@ -1263,6 +1301,7 @@ void LocationEdit::resizeEvent(QResizeEvent* event)
 {
     QLineEdit::resizeEvent(event);
 
+    update_search_switch_button();
     update_text_margins();
     update_trailing_item_positions();
 }
@@ -1340,11 +1379,15 @@ void LocationEdit::update_trailing_item_positions()
     m_zoom_indicator_button->move(items_x - LOCATION_ZOOM_CHIP_GAP - zoom_button_size.width(), zoom_y);
     m_zoom_indicator_button->raise();
 
-    // The location chip stands before the zoom chip, when there is one, and the microphone chip before the location
-    // chip, when there is one.
+    // The search switch and the in-use chips stand before the zoom chip.
     auto chip_x = items_x;
     if (!m_zoom_indicator_button->isHidden())
         chip_x -= LOCATION_ZOOM_CHIP_GAP + zoom_button_size.width();
+    if (!m_search_switch_button->isHidden()) {
+        chip_x -= LOCATION_ZOOM_CHIP_GAP + m_search_switch_button->width();
+        m_search_switch_button->move(chip_x, (height() - m_search_switch_button->height()) / 2);
+        m_search_switch_button->raise();
+    }
     for (auto* chip : m_in_use_chips) {
         auto chip_size = chip->size();
         chip->move(chip_x - LOCATION_ZOOM_CHIP_GAP - chip_size.width(), (height() - chip_size.height()) / 2);
@@ -1355,9 +1398,67 @@ void LocationEdit::update_trailing_item_positions()
     m_trailing_action_button->raise();
 }
 
+void LocationEdit::appearance_changed()
+{
+    update_address_display();
+}
+
 void LocationEdit::search_engine_settings_changed()
 {
+    update_page_search();
     update_location_icon();
+}
+
+void LocationEdit::update_page_search()
+{
+    auto search = m_url.has_value() ? WebView::search_query_from_results_page(*m_url, m_settings.custom_search_engines()) : OptionalNone {};
+    if (!search.has_value() && !m_page_search.has_value())
+        return;
+    m_search_switch_button->menu()->close();
+    m_page_search = AK::move(search);
+    if (m_page_search.has_value())
+        m_search_switch_button->setText(qstring_from_ak_string(quick_search_target(*m_page_search)));
+    update_search_switch_button();
+    update_text_margins();
+    update_trailing_item_positions();
+}
+
+void LocationEdit::update_search_switch_button()
+{
+    if (!m_page_search.has_value() || m_is_editing_location || m_url_is_hidden) {
+        m_search_switch_button->hide();
+        return;
+    }
+
+    // In narrow fields, show the menu alone so the site remains legible and the destination is always explicit.
+    auto compact = width() < LOCATION_SEARCH_SWITCH_MIN_FIELD_WIDTH;
+    auto* button = m_search_switch_button;
+    button->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+    button->setPopupMode(compact ? QToolButton::InstantPopup : QToolButton::MenuButtonPopup);
+    auto description = compact ? QStringLiteral("Search with another engine") : QStringLiteral("Search again with %1").arg(button->text());
+    button->setToolTip(description);
+    button->setAccessibleName(description);
+    button->ensurePolished();
+    button->setFixedWidth(button->sizeHint().width());
+    button->show();
+}
+
+void LocationEdit::switch_search_engine(StringView name)
+{
+    if (!m_page_search.has_value() || m_is_editing_location || m_url_is_hidden)
+        return;
+    auto engine = m_settings.find_search_engine_by_name(name);
+    if (!engine.has_value())
+        return;
+
+    // Even URL-shaped terms are searches. Use the chosen engine for this navigation only.
+    auto url = WebView::url_for_omnibox_destination(m_page_search->terms, WebView::OmniboxDestinationKind::Search, engine, WebView::AppendTLD::No);
+    if (!url.has_value())
+        return;
+    // Navigate to the finished address so a single-word query does not also trigger the omnibox's host lookup.
+    set_url(url);
+    if (on_navigation)
+        on_navigation(url->serialize(), url, WebView::OmniboxDestinationKind::URL);
 }
 
 void LocationEdit::update_text_margins()
@@ -1377,6 +1478,8 @@ int LocationEdit::trailing_text_margin() const
         margin += m_translate_button->width();
     if (m_zoom_indicator_button && !m_zoom_indicator_button->isHidden())
         margin += m_zoom_indicator_button->width() + LOCATION_ZOOM_CHIP_GAP;
+    if (m_search_switch_button && !m_search_switch_button->isHidden())
+        margin += m_search_switch_button->width() + LOCATION_ZOOM_CHIP_GAP;
     for (auto* chip : m_in_use_chips) {
         if (!chip->isHidden())
             margin += chip->width() + LOCATION_ZOOM_CHIP_GAP;
@@ -1624,6 +1727,8 @@ void LocationEdit::follow_in_use_menu(WebView::TabIndicator indicator, QWidget& 
 
 void LocationEdit::update_in_use_chip_icons()
 {
+    if (m_search_switch_button)
+        m_search_switch_button->setIcon(create_chrome_icon(ChromeIcon::Search, Theme::chrome_palette(*this)));
     for (auto* chip : m_in_use_chips)
         chip->update_icon(Theme::chrome_palette(*this));
 }
@@ -1719,6 +1824,7 @@ void LocationEdit::set_text_and_restart_editing(QString const& text)
 void LocationEdit::set_url(Optional<URL::URL> url)
 {
     m_url = AK::move(url);
+    update_page_search();
 
     if (m_url_is_hidden) {
         if (!m_has_user_edited_hidden_url)
@@ -1779,10 +1885,18 @@ int LocationEdit::editing_url_position_for_display_position(int display_position
             userinfo_length += 1 + static_cast<int>(m_url->password().length());
     }
 
+    auto host = m_url->serialized_host();
+    auto www_length = host.length() > 4 && host.starts_with("www."sv, CaseSensitivity::CaseInsensitive) ? 4 : 0;
+    if (m_shows_host_only) {
+        // The compact display omits user info. A right-to-left host keeps the scheme.
+        auto shows_scheme = display.startsWith(editing.left(scheme_length));
+        if (shows_scheme && display_position < scheme_length)
+            return display_position;
+        return display_position + (shows_scheme ? 0 : scheme_length) + userinfo_length + www_length;
+    }
+
     if (display_position < userinfo_length)
         return scheme_length + display_position;
-
-    auto www_length = m_url->serialized_host().starts_with("www."sv, CaseSensitivity::CaseInsensitive) ? 4 : 0;
     return min(scheme_length + www_length + display_position, editing.length());
 }
 
@@ -1907,24 +2021,24 @@ QString LocationEdit::display_url() const
     VERIFY(m_url.has_value());
     if (m_settings.is_builtin_new_tab_page(*m_url))
         return {};
-    if (m_shows_host_only && m_url->scheme().is_one_of("http"sv, "https"sv)) {
-        auto authority = qstring_from_ak_string(WebView::authority_for_display(*m_url));
-        if (!authority.isRightToLeft())
-            return authority;
-
-        // A host that starts with right-to-left text is shown with its scheme.
-        auto address = editing_url();
-        auto scheme_length = static_cast<qsizetype>(m_url->scheme().length() + "://"sv.length());
-        return address.left(address.indexOf('/', scheme_length));
-    }
-    return qstring_from_ak_string(WebView::url_for_display(*m_url));
+    auto mode = m_shows_host_only ? WebView::URLDisplayMode::HostOnly : WebView::URLDisplayMode::Normal;
+    return qstring_from_ak_string(WebView::url_for_display(*m_url, mode));
 }
 
-void LocationEdit::set_shows_host_only(bool shows_host_only)
+void LocationEdit::set_in_sidebar(bool in_sidebar)
 {
+    m_in_sidebar = in_sidebar;
+    update_address_display();
+}
+
+void LocationEdit::update_address_display()
+{
+    auto shows_host_only = m_in_sidebar || m_settings.appearance().show_domain_only;
     if (m_shows_host_only == shows_host_only)
         return;
-    auto was_showing_display_url = m_url.has_value() && !hasFocus() && text() == display_url();
+
+    // A parked edit or a popup can still own the text while the field is unfocused.
+    auto was_showing_display_url = m_url.has_value() && !m_url_is_hidden && !hasFocus() && !m_omnibox.is_editing() && text() == display_url();
     m_shows_host_only = shows_host_only;
     if (was_showing_display_url) {
         set_text_and_restart_editing(display_url());

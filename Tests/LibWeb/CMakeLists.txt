@@ -35,6 +35,7 @@ set(TEST_SOURCES
     TestInlineStyle.cpp
     TestLoaderConfig.cpp
     TestLocalTraversableNavigable.cpp
+    TestLoginAutofill.cpp
     TestMimeSniff.cpp
     TestNumbers.cpp
     TestSecureContexts.cpp

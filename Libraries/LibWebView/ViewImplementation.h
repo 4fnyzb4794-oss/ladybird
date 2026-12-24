@@ -908,7 +908,7 @@ public:
     Function<void()> on_crash_report_saved;
     Function<void()> on_web_content_process_change_for_cross_site_navigation;
 
-    void did_request_page_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id);
+    void did_request_page_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Web::UniqueNodeID> password_field_id, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id);
     void activate_spelling_menu_action_for_testing(Badge<WebContentPage>, WebContentPage& requesting_page, Web::SpellingMenuActionForTesting, u32 guess_index);
 
     void did_request_spell_check(Badge<WebContentPage>, Utf16String text, IPC::Reply<Vector<Web::SpellingError>>);
@@ -947,6 +947,7 @@ public:
     // What the application offers in a context menu, it asks the view to do.
     void inspect_context_menu_element();
     void replace_context_menu_misspelling(Utf16String const&);
+    void fill_login(u64 context_menu_id, String const& origin, Utf16String const& username, Utf16String const& password);
     void ignore_misspelling(Utf16String const&);
     void learn_misspelling(Utf16String const&);
     void do_context_menu_navigation_action(u64 context_menu_id, ContextMenuNavigationTarget, ContextMenuNavigationAction);
@@ -1180,6 +1181,7 @@ protected:
     void download_hyperlink(WebContentPage::NavigationFromPage, Optional<ByteString> proposed_filename, PromptForPath);
     void save_resource(WebContentPage::NavigationFromPage, Web::Fetch::Infrastructure::Request::Destination, Web::HTML::ResourceRequestSettings const&, Optional<String> const& image_mime_type, PromptForPath);
 
+    Optional<String> login_origin() const;
     u64 m_context_menu_request_id { 0 };
     RefPtr<WebContentPage> m_media_context_menu_page;
     RefPtr<WebContentPage> m_image_context_menu_page;

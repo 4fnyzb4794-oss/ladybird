@@ -1086,6 +1086,13 @@
                             <label for="show-home-button">Show home button</label>
                             <input id="show-home-button" type="checkbox" switch />
                         </div>
+                        <div class="card-group inline-container control-row">
+                            <label for="show-domain-only">
+                                Show only the domain in the address bar
+                                <p class="description">Click the address bar to see the full URL.</p>
+                            </label>
+                            <input id="show-domain-only" type="checkbox" switch />
+                        </div>
                         <div id="show-sidebar-button-group" class="card-group inline-container control-row hidden">
                             <label for="show-sidebar-button">Show sidebar button</label>
                             <input id="show-sidebar-button" type="checkbox" switch />
@@ -1518,10 +1525,6 @@
             <div class="tab-panel" id="tab-feedback" data-title="Feedback">
                 <div class="card">
                     <div class="card-body">
-                        <div id="show-feedback-button-group" class="card-group inline-container control-row hidden">
-                            <label for="show-feedback-button">Show Feedback button in toolbar</label>
-                            <input id="show-feedback-button" type="checkbox" switch />
-                        </div>
                         <div class="card-group">
                             <span id="crash-reports-title">Crash reports</span>
                             <div class="crash-modes" role="radiogroup" aria-labelledby="crash-reports-title">

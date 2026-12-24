@@ -63,6 +63,7 @@ namespace Ladybird {
 class AllTabsPopover;
 class ChromeHeaderButton;
 class LadybirdButton;
+class PageSharingButtons;
 
 class TabBarButton;
 class TabCaptureIndicator;
@@ -71,13 +72,6 @@ class TabWidget;
 class WindowControlsReveal;
 
 static constexpr int TAB_ICON_SIZE = 16;
-
-// How much further the first and last horizontal tabs reach toward the ends of the strip, to make room for the selected
-// tab's foot there.
-struct HorizontalTabEndRoom {
-    qreal left { 0 };
-    qreal right { 0 };
-};
 
 enum class TabLayout : u8 {
     Horizontal,
@@ -107,9 +101,6 @@ public:
     void set_vertical_tabs_position(WebView::VerticalTabsPosition);
     void refresh_tab_layout();
     void did_replace_tab(Tab const& old_tab, Tab& new_tab);
-    // After a tab is closed with a click, the tabs keep their width until the pointer leaves the tab bar, so the next
-    // close button lands under the pointer.
-    void lock_tab_widths();
     void recreate_icons();
     int pinned_tab_count() const;
 
@@ -120,9 +111,6 @@ public:
 
     void update_loading_ring_animation();
     void update_capture_indicators();
-    int horizontal_pinned_tabs_width() const;
-    // How far the end of the horizontal tabs is from where it settles, while tabs open and close.
-    int horizontal_tabs_end_offset() const;
     // A horizontal tab that closes shrinks away as the others close the gap.
     void prepare_for_tab_removal(int index);
 
@@ -185,7 +173,6 @@ private:
     QRect shifted_tab_rect(int index) const;
     qreal selection_of(int index) const;
     bool is_growing_horizontal_tab(int index, QRect const& tab_rect) const;
-    QRectF horizontal_tab_contents_rect(int index, QRect const& tab_rect) const;
     QRect tab_drag_card_rect(int index) const;
     qreal tab_drag_card_radius() const;
     QPixmap render_tab_drag_pixmap(int index) const;
@@ -201,7 +188,6 @@ private:
     void start_hover_animation(int tab_index, qreal target_progress);
     void update_layout_animation();
     QRect animated_tab_rect(int index, QRect const& target) const;
-    HorizontalTabEndRoom horizontal_tab_end_room(int index) const;
 
     // Where the pinned tabs sit in vertical tabs: a grid of tiles when expanded, one icon column when collapsed, and a
     // separator below. Its height is 0 when there's no pinned tab.
@@ -251,7 +237,8 @@ private:
     int capture_indicator_count(int index) const;
     int horizontal_tab_min_width(int index) const;
     int horizontal_pinned_tab_width(int index) const;
-    int horizontal_tab_share() const;
+    int horizontal_pinned_tabs_width() const;
+    int horizontal_tab_width(int index) const;
     int horizontal_tab_min_width_from_preset(int available_width) const;
 
     QPointer<TabWidget> m_tab_widget;
@@ -261,9 +248,6 @@ private:
     bool m_pinned_tabs_in_rows { false };
     WebView::VerticalTabsPosition m_vertical_tabs_position { WebView::VerticalTabsPosition::Left };
     int m_available_width { 0 };
-    // NB: While locked, the unpinned tabs keep the share of the strip that they had (see horizontal_tab_share()).
-    Optional<int> m_locked_tab_width;
-    QTimer* m_tab_width_unlock_timer { nullptr };
     int m_hovered_tab_index { -1 };
     int m_hover_animation_tab_index { -1 };
     int m_scroll_offset { 0 };
@@ -290,17 +274,16 @@ private:
     struct ClosingTab {
         QPixmap image;
         QRect rect;
+        int index;
     };
     Optional<ClosingTab> m_closing_tab;
     // The tab painted as if it were not selected, while a picture of it is taken as it closes.
     int m_tab_painted_unselected { -1 };
     QRect closing_tab_rect() const;
     HashMap<Tab const*, QRect> m_layout_animation_start_rects;
-    HashMap<Tab const*, HorizontalTabEndRoom> m_layout_animation_start_end_rooms;
     // The tabs that open, and grow in from nothing, while the tabs move.
     HashTable<Tab const*> m_opening_tabs;
     HashMap<Tab const*, QRect> m_settled_tab_rects;
-    HashMap<Tab const*, HorizontalTabEndRoom> m_settled_tab_end_rooms;
     int m_settled_tab_count { 0 };
 
     QVariantAnimation* m_loading_ring_animation { nullptr };
@@ -401,8 +384,6 @@ public:
     bool can_expand_vertical_tabs_on_hover() const;
     void update_tab_button_visibility();
     void update_tab_layout();
-    void place_horizontal_new_tab_button();
-    int horizontal_tab_strip_drag_space() const;
     void update_toolbar_button_visibility();
     void show_all_tabs();
     void update_all_tabs_entries();
@@ -507,6 +488,10 @@ private:
     QToolButton* m_new_tab_button { nullptr };
     QToolButton* m_all_tabs_button { nullptr };
     bool m_show_all_tabs_button { true };
+#if defined(AK_OS_MACOS)
+    PageSharingButtons* m_sharing_buttons { nullptr };
+    QMetaObject::Connection m_sharing_url_connection;
+#endif
     ChromeHeaderButton* m_bookmarks_menu_button { nullptr };
     QMenu* m_bookmarks_menu { nullptr };
     AllTabsPopover* m_all_tabs_popover { nullptr };

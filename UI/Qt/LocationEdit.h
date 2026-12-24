@@ -10,6 +10,7 @@
 #include <AK/Function.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
+#include <LibWebView/AutocompleteMuxer.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Omnibox.h>
 #include <LibWebView/Settings.h>
@@ -75,8 +76,8 @@ public:
     void set_url(Optional<URL::URL>);
     bool url_is_hidden() const { return m_url_is_hidden; }
     void set_url_is_hidden(bool);
-    // While idle, a website's address shows only up to its host, as where the field is narrow, in the sidebar.
-    void set_shows_host_only(bool);
+    // The narrow sidebar always uses the compact address, independent of the toolbar preference.
+    void set_in_sidebar(bool);
     // While a host is set, the suggestions are listed in it instead of in a popup below the field.
     void set_suggestions_host(QWidget*);
     bool is_editing_location() const { return m_is_editing_location; }
@@ -123,8 +124,10 @@ private:
     virtual QSize sizeHint() const override;
     virtual QSize minimumSizeHint() const override;
 
+    virtual void appearance_changed() override;
     virtual void search_engine_settings_changed() override;
 
+    void update_address_display();
     void show_full_url_preserving_display_selection();
     int editing_url_position_for_display_position(int) const;
     void update_text_margins();
@@ -138,6 +141,9 @@ private:
     void update_editing_icon();
     void update_zoom_indicator();
     void update_translate_button();
+    void update_page_search();
+    void update_search_switch_button();
+    void switch_search_engine(StringView name);
     void update_in_use_chip_icons();
     void update_focus_ring(qreal opacity);
     void set_field_hovered(bool);
@@ -169,6 +175,8 @@ private:
     QVariantAnimation* m_site_settings_knob_animation { nullptr };
     qreal m_site_settings_knob_travel { 0 };
     QToolButton* m_trailing_action_button { nullptr };
+    QToolButton* m_search_switch_button { nullptr };
+    Optional<WebView::SearchQuery> m_page_search;
     QToolButton* m_translate_button { nullptr };
     QAction* m_translate_action { nullptr };
     QGraphicsOpacityEffect* m_translate_opacity { nullptr };
@@ -187,6 +195,7 @@ private:
 
     Optional<URL::URL> m_url;
     bool m_url_is_hidden { false };
+    bool m_in_sidebar { false };
     bool m_shows_host_only { false };
     bool m_is_composing { false };
     bool m_is_highlighting_location { false };

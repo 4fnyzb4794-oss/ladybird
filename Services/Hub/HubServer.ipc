@@ -183,6 +183,7 @@ endpoint HubServer
     view_prefer_higher_quality_translation(u64 view_id, bool prefers_higher_quality) =|
     view_inspect_context_menu_element(u64 view_id) =|
     view_replace_context_menu_misspelling(u64 view_id, Utf16String replacement) =|
+    view_fill_login(u64 view_id, u64 context_menu_id, String origin, Utf16String username, Utf16String password) =|
     view_ignore_misspelling(u64 view_id, Utf16String word) =|
     view_learn_misspelling(u64 view_id, Utf16String word) =|
     view_do_context_menu_navigation_action(u64 view_id, u64 context_menu_id, WebView::ContextMenuNavigationTarget target, WebView::ContextMenuNavigationAction action) =|

@@ -305,6 +305,25 @@ TEST_CASE(url_for_display)
     expect_url_for_display("file:///tmp/index.html"sv, "file:///tmp/index.html"sv);
 }
 
+TEST_CASE(host_only_url_display)
+{
+    auto check = [](StringView input, StringView expected) {
+        auto url = URL::Parser::basic_parse(input);
+        VERIFY(url.has_value());
+        EXPECT_EQ(WebView::url_for_display(*url, WebView::URLDisplayMode::HostOnly), expected);
+    };
+
+    check("https://www.example.com/path?query#fragment"sv, "example.com"sv);
+    check("http://news.example.com:8080/a/b?c=d"sv, "news.example.com:8080"sv);
+    check("https://user:password@www.example.com:8443/path"sv, "example.com:8443"sv);
+    check("http://[::1]:3000/search?q=local"sv, "[::1]:3000"sv);
+    check("https://www.xn--bcher-kva.de/stra%C3%9Fe"sv, "bücher.de"sv);
+    check("https://xn--mgbh0fb.example.com/path?query"sv, "https://مثال.example.com"sv);
+    check("https://www./path"sv, "www."sv);
+    check("about:settings#appearance"sv, "about:settings#appearance"sv);
+    check("file:///tmp/index.html"sv, "file:///tmp/index.html"sv);
+}
+
 TEST_CASE(url_for_editing)
 {
     auto expect_url_for_editing = [](StringView expected, StringView url) {

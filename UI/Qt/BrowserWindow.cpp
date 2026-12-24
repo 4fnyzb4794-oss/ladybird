@@ -1838,7 +1838,6 @@ TabBarButton* BrowserWindow::create_tab_close_button(Tab& tab)
     auto* close_button = new TabBarButton(create_chrome_icon(ChromeIcon::TabClose, Theme::chrome_palette(*this)), TabBarButton::Role::Close);
     close_button->setToolTip("Close Tab");
     connect(close_button, &QPushButton::clicked, this, [this, tab = &tab]() {
-        m_tabs_container->tab_bar()->lock_tab_widths();
         request_to_close_tab(m_tabs_container->index_of(tab));
     });
     return close_button;

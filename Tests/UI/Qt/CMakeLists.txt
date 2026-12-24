@@ -145,7 +145,8 @@ if (TARGET Qt6::QOffscreenIntegrationPlugin)
 endif()
 
 if (APPLE)
-    target_sources(TestUIQt PRIVATE TestMacWindow.mm)
+    target_sources(TestUIQt PRIVATE TestMacWindow.mm TestPageSharingMac.cpp TestPasswordStoreMac.mm)
+    set_source_files_properties(TestPasswordStoreMac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     ladybird_test("TestAppKitView.mm" UI/Qt LIBS ladybird_impl)
 
     add_library(NativeTextEditingTestMain OBJECT

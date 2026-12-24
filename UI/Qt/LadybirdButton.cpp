@@ -24,9 +24,8 @@
 
 namespace Ladybird {
 
-// The tile is as large as the all-tabs button beside it.
+// The tile is as large as the all-tabs button.
 static constexpr QSize TILE_SIZE { 28, 26 };
-// NB: The button is as tall as the tab row it sits in on the strip.
 static constexpr int TILE_VERTICAL_MARGIN = 4;
 static constexpr QSizeF LOGOMARK_SIZE { 20, 15.3 };
 static constexpr qreal PRIVATE_GLYPH_SIZE = 20;
@@ -86,16 +85,7 @@ QSize LadybirdButton::sizeHint() const
 QRect LadybirdButton::tile_rect() const
 {
     auto top_left = QPoint((width() - TILE_SIZE.width()) / 2, (height() - TILE_SIZE.height()) / 2);
-    return { top_left + QPoint(0, m_tile_vertical_offset), TILE_SIZE };
-}
-
-// NB: On the tab strip, the button sits on the same line as the tabs, a little below the middle of its own height.
-void LadybirdButton::set_tile_vertical_offset(int offset)
-{
-    if (m_tile_vertical_offset == offset)
-        return;
-    m_tile_vertical_offset = offset;
-    update();
+    return { top_left, TILE_SIZE };
 }
 
 void LadybirdButton::paintEvent(QPaintEvent*)

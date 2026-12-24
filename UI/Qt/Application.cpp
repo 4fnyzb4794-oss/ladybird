@@ -1966,16 +1966,7 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
 
 void Application::crash_reports_changed()
 {
-    update_feedback_buttons();
     update_review_crash_reports_action();
-}
-
-void Application::update_feedback_buttons()
-{
-    for (auto* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = as_if<BrowserWindow>(widget))
-            window->toolbar().update_feedback_button();
-    }
 }
 
 void Application::remember_open_file(QString const& path, WebView::IsPrivate is_private)

@@ -41,7 +41,6 @@ add_library(ladybird_impl STATIC
     ExtensionPopover.cpp
     ExtensionSidePanel.cpp
     ExtensionWindow.cpp
-    FeedbackPopover.cpp
     FindInPageWidget.cpp
     HiddenPageSizing.cpp
     HistoryPage.cpp
@@ -103,6 +102,15 @@ endif()
 
 target_link_libraries(ladybird_impl PUBLIC Qt::Core Qt::Gui Qt::Widgets)
 target_link_libraries(ladybird_impl PRIVATE LibDatabase LibFileSystem LibUnicode)
+
+qt_add_resources(ladybird_impl "sharing_icons"
+    PREFIX "/icons"
+    BASE "../Icons"
+    FILES
+        ../Icons/airdrop-16.png
+        ../Icons/airdrop-32.png
+        ../Icons/airdrop-64.png
+)
 
 if (TARGET Qt6::Positioning)
     target_sources(ladybird_impl PRIVATE GeolocationProviderQt.cpp GeolocationProviderQt.h)
@@ -186,6 +194,9 @@ if (APPLE)
         NativeTextEditingBindings.mm
         Menu.mm
         PageHostMac.mm
+        PageSharingMac.mm
+        PasswordManagerMac.mm
+        PasswordStoreMac.mm
         PlatformColorsMac.mm
         PlaybackSpeedMenuItemMac.mm
         ScrollbarPreferencesMac.mm
@@ -196,11 +207,14 @@ if (APPLE)
         WebContentViewAccessibility.mm
         WebContentViewMac.mm
     )
-    target_link_libraries(ladybird_impl PRIVATE Qt::GuiPrivate "-framework ApplicationServices" "-framework AVFoundation" "-framework Carbon" "-framework Cocoa" "-framework CoreServices" "-framework IOSurface" "-framework QuartzCore")
+    target_link_libraries(ladybird_impl PRIVATE Qt::GuiPrivate "-framework ApplicationServices" "-framework AVFoundation" "-framework Carbon" "-framework Cocoa" "-framework CoreServices" "-framework IOSurface" "-framework LocalAuthentication" "-framework QuartzCore" "-framework Security" "-framework UniformTypeIdentifiers")
     set_source_files_properties(
         CaptureAuthorizerMacOS.mm
         DefaultBrowserMacOS.mm
         LadybirdAccessibilityElement.mm
+        PageSharingMac.mm
+        PasswordManagerMac.mm
+        PasswordStoreMac.mm
         PlatformColorsMac.mm
         PlaybackSpeedMenuItemMac.mm
         SoftwareUpdaterMac.mm

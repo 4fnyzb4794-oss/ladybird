@@ -46,6 +46,7 @@ public:
     QMenu* overflow_menu() const;
 
 private:
+    virtual bool event(QEvent*) override;
     virtual bool eventFilter(QObject* object, QEvent* event) override;
     virtual void paintEvent(QPaintEvent*) override;
     virtual void changeEvent(QEvent*) override;
@@ -69,6 +70,7 @@ private:
     void hide_drop_target();
 
     int set_up_bookmark_button(QToolButton&, QString const& title);
+    void center_bookmarks();
     QPixmap bookmark_button_image(QIcon const&, QString const& title);
 
     void cancel_press();
@@ -142,6 +144,7 @@ public:
     void bind(Tab*);
     void set_sidebar(QWidget&);
     void set_suppressed(bool);
+    void set_overlay_on_hover(bool overlay) { m_overlay_on_hover = overlay; }
     bool shows_over_page() const;
     void update_geometry();
 
@@ -164,6 +167,7 @@ private:
     QTimer* m_hover_expand_timer { nullptr };
     QTimer* m_hover_collapse_timer { nullptr };
     QVariantAnimation* m_hover_expand_animation { nullptr };
+    bool m_overlay_on_hover { false };
     bool m_hover_expanded { false };
     qreal m_hover_expand_progress { 0.0 };
 

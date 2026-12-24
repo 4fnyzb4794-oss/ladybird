@@ -3368,6 +3368,22 @@ void ConnectionFromClient::paste(Web::PageId page_id, Utf16String text)
     }
 }
 
+void ConnectionFromClient::fill_login(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Web::UniqueNodeID field_id, String origin, Utf16String username, Utf16String password)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    auto navigable = page->page().hosted_focused_navigable();
+    if (!navigable || !navigable->is_top_level_traversable())
+        return;
+    auto document = navigable->active_document();
+    if (!document || document->id() != document_id || document->origin().serialize() != origin)
+        return;
+    auto* field = as_if<Web::HTML::HTMLInputElement>(Web::DOM::Node::from_unique_id(field_id));
+    if (field && &field->document() == document.ptr())
+        field->fill_login(username, password);
+}
+
 void ConnectionFromClient::paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data)
 {
     if (auto page = this->page(page_id); page.has_value()) {

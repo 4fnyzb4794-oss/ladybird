@@ -81,8 +81,6 @@ QColor chrome_separator(QPalette const&);
 QColor chrome_window_outline(QPalette const&);
 QColor chrome_accent();
 QColor chrome_muted_text(QPalette const&);
-// The amber dot that tells of waiting crash reports.
-QColor crash_reports_dot_color(QPalette const&);
 QFont chrome_title_font();
 
 QString style_sheet_color(QColor const&);
@@ -121,7 +119,6 @@ QString autocomplete_popup_style_sheet(QPalette const&);
 QString downloads_popover_style_sheet(QPalette const&);
 QString message_popover_style_sheet(QPalette const&);
 QString site_settings_popover_style_sheet(QPalette const&);
-QString feedback_popover_style_sheet(QPalette const&);
 QString permission_prompt_style_sheet(QPalette const&);
 QString passkey_prompt_style_sheet(QPalette const&);
 QString display_source_picker_style_sheet(QPalette const&);
@@ -150,9 +147,6 @@ struct ControlFrameColors {
 // The corner radius of a button's frame on the chrome.
 constexpr inline qreal CONTROL_FRAME_RADIUS = 6;
 // The colors of a button's frame in the button's current state, or nothing while it shows no frame.
-// The Ladybird and all-tabs buttons sit in a group that moves between the tab strip and the sidebar or the toolbar.
-bool is_in_tab_strip_button_group(QWidget const&);
-
 Optional<ControlFrameColors> control_frame_colors(QAbstractButton const&, ControlFrameStyle = ControlFrameStyle::InteractionOnly);
 void paint_control_frame(QPainter&, QAbstractButton const&, ControlFrameStyle = ControlFrameStyle::InteractionOnly);
 // The frame of a badge over a collapsed sidebar's tab that is not a button, as a button's frame looks at rest.

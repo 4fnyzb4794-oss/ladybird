@@ -10,10 +10,7 @@
 #include <AK/AnyOf.h>
 #include <AK/GenericShorthands.h>
 #include <AK/kmalloc.h>
-#include <LibURL/InternalURLs.h>
 #include <LibWebView/Application.h>
-#include <LibWebView/CrashReportOutbox.h>
-#include <LibWebView/WebCompatReport.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
@@ -22,7 +19,6 @@
 #include <UI/Qt/DownloadPresentation.h>
 #include <UI/Qt/ElidedLabel.h>
 #include <UI/Qt/ExtensionPopover.h>
-#include <UI/Qt/FeedbackPopover.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
 #include <UI/Qt/LocationEdit.h>
@@ -629,77 +625,6 @@ private:
     bool m_needs_attention { false };
     QVariantAnimation m_ring_animation;
     QVariantAnimation m_ring_fade;
-};
-
-// The feedback button ends the toolbar of builds that are still being tested, and opens the ways to send feedback. A
-// dot marks it while crash reports wait to be reviewed.
-class FeedbackButton final : public ToolbarButton {
-public:
-    AK_ALLOC_WITH_KMALLOC;
-
-    explicit FeedbackButton(QWidget* parent)
-        : ToolbarButton(parent)
-    {
-        setObjectName("LadybirdFeedbackButton");
-        setToolTip("Send feedback");
-        setAccessibleName("Send feedback");
-        // NB: The button stays checked while the popover is open.
-        setCheckable(true);
-        setAutoRaise(true);
-        setFocusPolicy(Qt::NoFocus);
-        setIconSize({ TOOLBAR_ICON_SIZE, TOOLBAR_ICON_SIZE });
-        setFixedSize(TOOLBAR_BUTTON_SIZE);
-        setAttribute(Qt::WA_LayoutUsesWidgetRect);
-
-        m_dot_animation.setDuration(Motion::BASE);
-        m_dot_animation.setEasingCurve(Motion::enter_easing());
-        m_dot_animation.setStartValue(0.0);
-        m_dot_animation.setEndValue(1.0);
-        QObject::connect(&m_dot_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const& value) {
-            m_dot_scale = value.toDouble();
-            update();
-        });
-    }
-
-    void set_crash_reports_waiting(bool crash_reports_waiting)
-    {
-        if (m_crash_reports_waiting == crash_reports_waiting)
-            return;
-        m_crash_reports_waiting = crash_reports_waiting;
-        setAccessibleName(crash_reports_waiting ? "Send feedback, crash reports waiting" : "Send feedback");
-
-        // A dot that is already there when a window opens was not just earned, so it does not animate.
-        m_dot_animation.stop();
-        m_dot_scale = 1;
-        if (crash_reports_waiting && isVisible() && !SystemAppearance::prefers_reduced_motion()) {
-            m_dot_scale = 0;
-            m_dot_animation.start();
-        }
-        update();
-    }
-
-private:
-    virtual void paintEvent(QPaintEvent* event) override
-    {
-        ToolbarButton::paintEvent(event);
-        if (!m_crash_reports_waiting)
-            return;
-
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        auto palette = Theme::chrome_palette(*this);
-        QPointF dot_center { width() - 9.5, 7.5 };
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(Theme::chrome(palette).toolbar);
-        painter.drawEllipse(dot_center, 5.5 * m_dot_scale, 5.5 * m_dot_scale);
-        // NB: In the icon's color, the dot would fuse with the glyph it sits on.
-        painter.setBrush(ChromeStyle::crash_reports_dot_color(palette));
-        painter.drawEllipse(dot_center, 3.5 * m_dot_scale, 3.5 * m_dot_scale);
-    }
-
-    bool m_crash_reports_waiting { false };
-    QVariantAnimation m_dot_animation;
-    qreal m_dot_scale { 1 };
 };
 
 template<typename ButtonType = ToolbarButton>
@@ -1309,6 +1234,7 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
 
     m_toolbar = new QWidget(this);
     m_toolbar->setObjectName("LadybirdNavigationToolbar");
+    m_toolbar->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
     m_toolbar->setFixedHeight(browser_chrome_layout_policy().toolbar_height);
     m_toolbar->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
 
@@ -1326,15 +1252,6 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
         // The button only has focus if the user reached it with the keyboard.
         show_downloads_popover(m_downloads_button->hasFocus() ? TakesKeyboard::Yes : TakesKeyboard::No);
     });
-
-    if constexpr (has_feedback_button) {
-        m_feedback_button = new FeedbackButton(m_toolbar);
-        QObject::connect(m_feedback_button, &QToolButton::clicked, this, [this] {
-            // NB: The button only stays checked while the popover is open, which showing it sees to.
-            m_feedback_button->setChecked(m_feedback_popover && m_feedback_popover->isVisible());
-            show_feedback_popover();
-        });
-    }
 
     m_extensions_button = new ToolbarButton(m_toolbar);
     m_extensions_button->setObjectName("LadybirdExtensionsButton");
@@ -1466,7 +1383,7 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
     m_sidebar_slot->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
     auto* sidebar_slot_layout = new QHBoxLayout(m_sidebar_slot);
     sidebar_slot_layout->setAlignment(Qt::AlignLeft);
-    // The Ladybird button keeps as clear of the traffic lights as on the tab strip.
+    // Keep the Ladybird button clear of the traffic lights in both tab layouts.
     auto sidebar_slot_leading_margin = 0;
     if constexpr (use_native_macos_window_controls())
         sidebar_slot_leading_margin = NATIVE_MACOS_WINDOW_CONTROLS_INSET + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + LADYBIRD_BUTTON_TRAFFIC_LIGHTS_GAP - LADYBIRD_BUTTON_FOCUS_RING_ROOM - (TOOLBAR_HORIZONTAL_MARGIN + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + NATIVE_MACOS_WINDOW_CONTROLS_GAP + TOOLBAR_SPACING);
@@ -1506,9 +1423,7 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
     recreate_icons();
     update_chrome_style();
     set_window_controls_visible(false);
-    update_feedback_button();
     update_extensions_button();
-    config_variable_changed(WebView::ConfigVariableID::ShowFeedbackButton);
 }
 
 // NB: The tabs' address fields are in the field's container, which goes back to the toolbar, so it is torn down with it
@@ -1586,8 +1501,6 @@ void WindowToolbar::lay_out_as_row()
     toolbar_layout->addWidget(m_extension_buttons_bar, 0, Qt::AlignVCenter);
     toolbar_layout->addWidget(m_extensions_button, 0, Qt::AlignVCenter);
     toolbar_layout->addWidget(m_downloads_button, 0, Qt::AlignVCenter);
-    if (m_feedback_button)
-        toolbar_layout->addWidget(m_feedback_button, 0, Qt::AlignVCenter);
     toolbar_layout->addWidget(m_update_button, 0, Qt::AlignVCenter);
     toolbar_layout->addWidget(m_trailing_sidebar_slot, 0, Qt::AlignVCenter);
     if (!m_window_controls_on_left) {
@@ -1627,8 +1540,6 @@ void WindowToolbar::lay_out_in_sidebar()
     footer_layout->addWidget(m_extension_buttons_bar, 0, Qt::AlignVCenter);
     footer_layout->addWidget(m_extensions_button, 0, Qt::AlignVCenter);
     footer_layout->addWidget(m_downloads_button, 0, Qt::AlignVCenter);
-    if (m_feedback_button)
-        footer_layout->addWidget(m_feedback_button, 0, Qt::AlignVCenter);
     footer_layout->addWidget(m_update_button, 0, Qt::AlignVCenter);
     footer_layout->setContentsMargins(m_sidebar_footer_leading_room, 0, m_sidebar_inset, 0);
 
@@ -1833,7 +1744,7 @@ void WindowToolbar::set_arrangement(ToolbarArrangement arrangement, bool window_
     }
 
     if (m_location_edit) {
-        m_location_edit->set_shows_host_only(arrangement == ToolbarArrangement::Sidebar);
+        m_location_edit->set_in_sidebar(arrangement == ToolbarArrangement::Sidebar);
         m_location_edit->set_suggestions_host(m_suggestions_area);
     }
     update_field_panel();
@@ -1967,7 +1878,7 @@ void WindowToolbar::show_location_edit(LocationEdit* location_edit)
     }
     m_location_edit = location_edit;
     if (location_edit) {
-        location_edit->set_shows_host_only(m_arrangement == ToolbarArrangement::Sidebar);
+        location_edit->set_in_sidebar(m_arrangement == ToolbarArrangement::Sidebar);
         location_edit->set_suggestions_host(m_suggestions_area);
         QObject::connect(location_edit, &LocationEdit::editing_location_changed, this, &WindowToolbar::update_field_panel, Qt::UniqueConnection);
         location_edit->installEventFilter(this);
@@ -2121,7 +2032,6 @@ void WindowToolbar::set_vertical_tabs_enabled(bool enabled)
     style()->polish(this);
     update();
 
-    m_toolbar->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
     m_toolbar->layout()->invalidate();
 }
 
@@ -2169,12 +2079,6 @@ void WindowToolbar::tab_settings_changed()
 
 void WindowToolbar::config_variable_changed(WebView::ConfigVariableID variable)
 {
-    if (variable == WebView::ConfigVariableID::ShowFeedbackButton && m_feedback_button) {
-        auto show_button = Application::settings().config_variable_as_bool(variable);
-        if (!show_button && m_feedback_popover)
-            m_feedback_popover->close();
-        m_feedback_button->setVisible(show_button);
-    }
     if (variable == WebView::ConfigVariableID::ShowTabPerformanceMonitor)
         update_performance_monitor_row();
 }
@@ -2208,8 +2112,6 @@ void WindowToolbar::update_chrome_style()
     }
     if (m_downloads_popover)
         m_downloads_popover->update_chrome_style(palette());
-    if (m_feedback_popover)
-        m_feedback_popover->update_chrome_style(palette());
     if (m_extension_popover)
         m_extension_popover->update_chrome_style(palette());
     update_update_button_corner();
@@ -2229,8 +2131,6 @@ void WindowToolbar::recreate_icons()
     m_stop_action->setIcon(create_chrome_icon(ChromeIcon::Stop, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE));
     m_home_action->setIcon(create_chrome_icon(ChromeIcon::Home, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE));
     m_downloads_button->setIcon(create_chrome_icon(ChromeIcon::Download, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE));
-    if (m_feedback_button)
-        m_feedback_button->setIcon(create_chrome_icon(ChromeIcon::Feedback, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE));
     m_extensions_button->setIcon(create_chrome_icon(ChromeIcon::Extensions, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE));
     // NB: The button of an extension without an icon shows the extensions icon.
     update_extensions_button();
@@ -2271,20 +2171,6 @@ void WindowToolbar::update_downloads_popover()
 
     if (m_downloads_popover->set_downloads(RemoteDownloads::the().downloads_of_session(m_is_private)))
         position_downloads_popover();
-}
-
-void WindowToolbar::update_feedback_button()
-{
-    if (!m_feedback_button)
-        return;
-
-    auto crash_report_count = WebView::CrashReportOutbox::the().waiting_report_count();
-    m_feedback_button->set_crash_reports_waiting(crash_report_count > 0);
-
-    if (m_feedback_popover && m_feedback_popover->isVisible()) {
-        m_feedback_popover->set_crash_report_count(crash_report_count);
-        fit_feedback_popover();
-    }
 }
 
 // Each extension with a toolbar button that the user did not take off the toolbar has a button of its own. The
@@ -2588,49 +2474,6 @@ void WindowToolbar::open_extension_popup(RemoteView const& owner_view, u64 view_
     popover->set_page_size(page_size);
     popover->update_chrome_style(palette());
     extension_popup_anchor().setChecked(true);
-}
-
-void WindowToolbar::fit_feedback_popover()
-{
-    m_feedback_popover->card().layout()->activate();
-    m_feedback_popover->adjustSize();
-    move_popover_to_button(*m_feedback_popover, *m_feedback_button);
-}
-
-void WindowToolbar::show_feedback_popover()
-{
-    if (!m_feedback_popover) {
-        m_feedback_popover = new FeedbackPopover(this);
-        m_feedback_popover->on_visibility_change = [this](bool visible) {
-            m_feedback_button->setChecked(visible);
-        };
-        m_feedback_popover->on_report_site = [this] {
-            if (m_tab)
-                m_tab->view().report_website_issue();
-        };
-        m_feedback_popover->on_report_bug = [this] {
-            browser_window().new_tab_from_url(Application::the().new_bug_report_url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
-        };
-        m_feedback_popover->on_review_crash_reports = [this] {
-            browser_window().new_tab_from_url(URL::about_crashes(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
-        };
-    }
-
-    QString reportable_host;
-    if (m_tab && m_tab->view().can_report_website_issue()) {
-        if (m_tab->url().host().has_value())
-            reportable_host = qstring_from_ak_string(m_tab->url().serialized_host());
-    }
-    auto crash_report_count = WebView::CrashReportOutbox::the().waiting_report_count();
-    m_feedback_button->set_crash_reports_waiting(crash_report_count > 0);
-
-    m_feedback_popover->update_chrome_style(palette());
-    m_feedback_popover->set_reportable_host(reportable_host);
-    m_feedback_popover->set_crash_report_count(crash_report_count);
-    fit_feedback_popover();
-    m_feedback_popover->show();
-    move_popover_to_button(*m_feedback_popover, *m_feedback_button);
-    m_feedback_popover->raise();
 }
 
 // The downloads hang from the downloads button. Without any, the downloads page opens instead.

@@ -405,9 +405,9 @@ Vector<URL::URL> sanitize_urls(ReadonlySpan<ByteString> raw_urls)
     return sanitized_urls;
 }
 
-static void append_authority(StringBuilder& builder, URL::URL const& url, StringView host)
+static void append_authority(StringBuilder& builder, URL::URL const& url, StringView host, URLDisplayMode mode = URLDisplayMode::Normal)
 {
-    if (!url.username().is_empty() || !url.password().is_empty()) {
+    if (mode == URLDisplayMode::Normal && url.includes_credentials()) {
         builder.append(url.username());
         if (!url.password().is_empty()) {
             builder.append(':');
@@ -422,15 +422,15 @@ static void append_authority(StringBuilder& builder, URL::URL const& url, String
         builder.appendff(":{}", *url.port());
 }
 
-String authority_for_display(URL::URL const& url)
+static String authority_for_display(URL::URL const& url, URLDisplayMode mode)
 {
     auto host = host_for_display(*url.host());
     auto host_view = host.bytes_as_string_view();
-    if (host_view.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
+    if (host_view.length() > 4 && host_view.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
         host_view = host_view.substring_view(4);
 
     StringBuilder builder;
-    append_authority(builder, url, host_view);
+    append_authority(builder, url, host_view, mode);
     return MUST(builder.to_string());
 }
 
@@ -557,12 +557,18 @@ static String path_query_and_fragment_for_display(URL::URL const& url, StringVie
     return MUST(builder.to_string());
 }
 
-String url_for_display(URL::URL const& url)
+String url_for_display(URL::URL const& url, URLDisplayMode mode)
 {
     if (!url.scheme().is_one_of("http"sv, "https"sv))
         return url_for_editing(url);
 
-    auto authority = authority_for_display(url);
+    auto authority = authority_for_display(url, mode);
+    if (mode == URLDisplayMode::HostOnly) {
+        // Keep the host in left-to-right context without exposing the rest of the address.
+        if (starts_with_right_to_left_text(authority))
+            return MUST(String::formatted("{}://{}", url.scheme(), authority));
+        return authority;
+    }
 
     StringBuilder builder;
     builder.append(authority);

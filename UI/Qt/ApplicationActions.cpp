@@ -34,6 +34,10 @@
 #include <QShortcut>
 #include <QTimer>
 
+#if defined(AK_OS_MACOS)
+#    include <UI/Qt/PasswordManagerMac.h>
+#endif
+
 namespace Ladybird {
 
 static ExtensionWindow* active_extension_window()
@@ -98,6 +102,15 @@ QMenuBar* Application::create_application_menu_bar(ForBrowserWindow for_browser_
         file_menu->addAction(m_focus_location_action);
     file_menu->addAction(m_open_downloads_action);
     file_menu->addAction(m_open_extensions_action);
+#if defined(AK_OS_MACOS)
+    if (for_browser_window == ForBrowserWindow::Yes) {
+        auto* import_action = add_menu_action(*file_menu, "Import Passwords…"sv, import_passwords);
+        QObject::connect(file_menu, &QMenu::aboutToShow, file_menu, [this, import_action] {
+            auto* window = active_window_if_any();
+            import_action->setEnabled(window && window->is_private() == WebView::IsPrivate::No);
+        });
+    }
+#endif
     file_menu->addSeparator();
     file_menu->addAction(m_quit_action);
 
@@ -841,7 +854,6 @@ void Application::update_review_crash_reports_action()
     if (!m_review_crash_reports_action)
         return;
 
-    // Like the feedback panel, the menu offers the crash reports only while some are waiting.
     auto count = WebView::CrashReportOutbox::the().waiting_report_count();
     m_review_crash_reports_action->setText(qformatted("Crash Reports ({} to Review)", count));
     m_review_crash_reports_action->setVisible(count > 0);

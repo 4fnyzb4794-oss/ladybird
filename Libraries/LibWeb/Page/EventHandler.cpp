@@ -1310,8 +1310,18 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
         m_navigable->page().record_context_menu_misspelling({}, move(misspelling));
 
         auto for_input_events_target = DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr) ? ContextMenuForInputEventsTarget::Yes : ContextMenuForInputEventsTarget::No;
+        // The hit can be on a text node inside the input's shadow tree. Keep the ID of the control the user
+        // actually clicked, even if the page moves focus while the account picker is open.
+        Optional<UniqueNodeID> password_field_id;
+        for (auto const* node = context_menu_node.ptr(); node; node = node->parent_or_shadow_host_node()) {
+            if (auto const* field = as_if<HTML::HTMLInputElement>(node)) {
+                if (field->can_fill_login())
+                    password_field_id = field->unique_id();
+                break;
+            }
+        }
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Page, .target = *context_menu_node, .position = page_viewport_position });
-        m_navigable->page().client().page_did_request_context_menu(local_root_id, m_navigable->id(), page_viewport_position, for_input_events_target, move(misspelled_word), text_range_for(text));
+        m_navigable->page().client().page_did_request_context_menu(local_root_id, m_navigable->id(), page_viewport_position, for_input_events_target, password_field_id, move(misspelled_word), text_range_for(text));
     }
 }
 

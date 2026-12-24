@@ -33,8 +33,6 @@ class BrowserWindow;
 class DownloadsButton;
 class DownloadsPopover;
 class ExtensionPopover;
-class FeedbackButton;
-class FeedbackPopover;
 class LocationEdit;
 class PerformanceMonitorWidget;
 class ReloadButton;
@@ -70,9 +68,9 @@ public:
     QAction& zoom_level_action() const { return m_zoom_level_action.action(); }
     void release_location_edit(Tab&);
 
-    // While the sidebar is collapsed, the toolbar holds the Ladybird button and the left sidebar's toggle here.
+    // The Ladybird button and the collapsed left sidebar's toggle sit before the navigation buttons.
     QWidget& sidebar_slot() { return *m_sidebar_slot; }
-    // The right sidebar's all-tabs button and toggle sit before any right-side window controls.
+    // The horizontal tab controls or the right sidebar's buttons sit before any right-side window controls.
     QWidget& trailing_sidebar_slot() { return *m_trailing_sidebar_slot; }
     void restore_trailing_sidebar_slot();
     int trailing_sidebar_slot_right_inset(bool window_controls_visible) const;
@@ -111,7 +109,6 @@ public:
     };
     void show_downloads_popover(TakesKeyboard = TakesKeyboard::No);
     void update_downloads_button();
-    void update_feedback_button();
     void update_home_button();
     void update_extensions_button();
     void open_extension_popup(RemoteView const& owner_view, u64 view_id, String const& extension_id, QString const& extension_name, Gfx::IntSize page_size);
@@ -147,8 +144,6 @@ private:
     void update_chrome_style();
     void update_downloads_popover();
     void position_downloads_popover();
-    void show_feedback_popover();
-    void fit_feedback_popover();
     void move_popover_to_button(Popover&, QWidget& button, Optional<QRect> button_rect = {});
     int room_for_popover_at_button(Popover const&, QWidget const& button) const;
     void size_navigation_buttons(QSize, int spacing);
@@ -210,9 +205,6 @@ private:
     DownloadsButton* m_downloads_button { nullptr };
     QPointer<DownloadsPopover> m_downloads_popover;
     size_t m_completed_download_count { 0 };
-
-    FeedbackButton* m_feedback_button { nullptr };
-    QPointer<FeedbackPopover> m_feedback_popover;
 
     // The toolbar buttons of the extensions that are in the toolbar, next to the extensions button, which has the menu
     // of the others.

@@ -94,11 +94,6 @@ QColor chrome_sidebar_background(QPalette const& palette)
     return Theme::chrome(palette).sidebar;
 }
 
-QColor crash_reports_dot_color(QPalette const& palette)
-{
-    return is_dark(palette) ? QColor(0xF2, 0xA3, 0x3A) : QColor(0xD9, 0x80, 0x0F);
-}
-
 QColor chrome_background(QPalette const& palette)
 {
     return Theme::chrome(palette).toolbar;
@@ -142,7 +137,7 @@ QColor chrome_control_border(QPalette const&)
     return Theme::panel().separator;
 }
 
-// The active tab shares the color of the toolbar below it.
+// The active tab shares the toolbar color.
 QColor chrome_active_tab_surface(QPalette const& palette)
 {
     return Theme::chrome(palette).toolbar;
@@ -388,10 +383,14 @@ QWidget#LadybirdNavigationToolbar QToolButton#LadybirdCloseWindowButton {{
     padding: 0;
 }}
 
+QWidget#LadybirdNavigationToolbar QToolButton#LadybirdShareButton:hover,
+QWidget#LadybirdNavigationToolbar QToolButton#LadybirdAirDropButton:hover,
 QWidget#LadybirdNavigationToolbar QToolButton#LadybirdWindowButton:hover {{
     background: {1};
 }}
 
+QWidget#LadybirdNavigationToolbar QToolButton#LadybirdShareButton:pressed,
+QWidget#LadybirdNavigationToolbar QToolButton#LadybirdAirDropButton:pressed,
 QWidget#LadybirdNavigationToolbar QToolButton#LadybirdWindowButton:pressed {{
     background: {2};
 }}
@@ -601,6 +600,7 @@ QToolButton#LadybirdLocationIcon[notSecure="true"][panelOpen="true"] {{
     background: {10};
 }}
 
+QToolButton#LadybirdLocationSearchSwitch,
 QToolButton#LadybirdLocationZoomIndicator {{
     color: {11};
     background: {12};
@@ -610,10 +610,31 @@ QToolButton#LadybirdLocationZoomIndicator {{
     font-size: 12px;
 }}
 
+QToolButton#LadybirdLocationSearchSwitch::menu-button {{
+    background: transparent;
+    border: 0;
+    border-radius: 5px;
+    width: 18px;
+}}
+
+QToolButton#LadybirdLocationSearchSwitch::menu-arrow {{
+    subcontrol-position: center;
+    width: 12px;
+    height: 12px;
+}}
+
+/* In the icon-only layout the whole button opens the menu. */
+QToolButton#LadybirdLocationSearchSwitch::menu-indicator {{
+    image: none;
+}}
+
+QToolButton#LadybirdLocationSearchSwitch:hover,
 QToolButton#LadybirdLocationZoomIndicator:hover {{
     background: {13};
 }}
 
+QToolButton#LadybirdLocationSearchSwitch:pressed,
+QToolButton#LadybirdLocationSearchSwitch::menu-button:hover,
 QToolButton#LadybirdLocationZoomIndicator:pressed {{
     background: {14};
 }}
@@ -1232,10 +1253,23 @@ QWidget#LadybirdVerticalTabBar[verticalTabsPosition="right"][active="true"] {{
 
 QToolButton#LadybirdAllTabsButton,
 QToolButton#LadybirdSidebarBookmarksButton,
+QToolButton#LadybirdShareButton,
+QToolButton#LadybirdAirDropButton,
 QToolButton#LadybirdVerticalTabsToggleButton {{
     background: transparent;
     border: 0;
     padding: 0;
+}}
+
+QToolButton#LadybirdShareButton:hover,
+QToolButton#LadybirdAirDropButton:hover {{
+    background: {1};
+    border-radius: 6px;
+}}
+
+QToolButton#LadybirdShareButton:pressed,
+QToolButton#LadybirdAirDropButton:pressed {{
+    background: {2};
 }}
 
 QWidget#LadybirdVerticalTabsResizeHandle {{
@@ -2189,50 +2223,6 @@ QToolButton#LadybirdPopoverIconButton {{
         style_sheet_color(panel.separator), style_sheet_color(panel.warning), style_sheet_color(panel.control), style_sheet_color(panel.pressed));
 }
 
-QString feedback_popover_style_sheet(QPalette const&)
-{
-    auto const& panel = Theme::panel();
-    return qformatted(R"(
-QFrame#LadybirdFeedbackPopover {{
-    color: {0};
-    background: {1};
-    border: 1px solid {2};
-    border-radius: 12px;
-}}
-
-QFrame#LadybirdFeedbackPopover QLabel {{
-    color: {0};
-    background: transparent;
-}}
-
-QFrame#LadybirdFeedbackPopover QLabel#LadybirdFeedbackDetail {{
-    color: {3};
-    font-size: 12px;
-}}
-
-QFrame#LadybirdPopoverSeparator {{
-    background: {4};
-    border: 0;
-}}
-
-QPushButton#LadybirdPopoverRow {{
-    background: transparent;
-    border: 0;
-    border-radius: 6px;
-}}
-
-QPushButton#LadybirdPopoverRow:hover {{
-    background: {5};
-}}
-
-QPushButton#LadybirdPopoverRow:pressed {{
-    background: {6};
-}}
-)",
-        style_sheet_color(panel.text), style_sheet_color(panel.surface), style_sheet_color(over(panel.edge, panel.surface)), style_sheet_color(panel.muted),
-        style_sheet_color(panel.separator), style_sheet_color(panel.control), style_sheet_color(panel.pressed));
-}
-
 QString all_tabs_popover_style_sheet(QPalette const&)
 {
     auto const& panel = Theme::panel();
@@ -2808,13 +2798,6 @@ static void paint_circular_control_frame(QPainter& painter, QRect const& rect, q
     }
 }
 
-bool is_in_tab_strip_button_group(QWidget const& button)
-{
-    auto const* group = button.parentWidget();
-    auto const* row = group ? group->parentWidget() : nullptr;
-    return row && row->objectName() == QLatin1StringView("LadybirdTabStrip");
-}
-
 Optional<ControlFrameColors> control_frame_colors(QAbstractButton const& button, ControlFrameStyle frame_style)
 {
     if (!button.isEnabled())
@@ -2832,7 +2815,7 @@ Optional<ControlFrameColors> control_frame_colors(QAbstractButton const& button,
         if (pressed)
             return ControlFrameColors { Theme::panel().pressed, Qt::transparent };
         if (hovered)
-            return ControlFrameColors { is_in_tab_strip_button_group(button) ? Theme::chrome(button.palette()).strip_hover : Theme::chrome(button.palette()).hover, Qt::transparent };
+            return ControlFrameColors { Theme::chrome(button.palette()).hover, Qt::transparent };
         return {};
     }
 

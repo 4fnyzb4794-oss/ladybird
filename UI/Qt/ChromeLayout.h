@@ -10,8 +10,7 @@
 
 namespace Ladybird {
 
-// The traffic lights sit this far in from the left edge and the top edge of the window, which puts them on the line
-// that the window's own items on the tab strip are centered on.
+// Inset the traffic lights equally from the top and left edges of the window.
 static constexpr int NATIVE_MACOS_WINDOW_CONTROLS_INSET = 12;
 // The three traffic lights, with the room after the last one.
 static constexpr int NATIVE_MACOS_WINDOW_CONTROLS_WIDTH = 56;

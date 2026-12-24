@@ -104,6 +104,24 @@ def run_test(webdriver_binary):
                     && document.querySelector('#dns-server').value === 'unfinished.example';
             """), "An unrelated update replaced an unfinished edit"
 
+            assert not script("return document.querySelector('#show-domain-only').checked;")
+            for enabled in (True, False):
+                saved_choice = script("""
+                    const saved = new Promise(resolve => {
+                        document.addEventListener('WebUIMessage', function onSettings({ detail }) {
+                            if (detail.name !== 'loadSettings' || !detail.data.appearance) return;
+                            document.removeEventListener('WebUIMessage', onSettings);
+                            resolve(detail.data.appearance.showDomainOnly);
+                        });
+                    });
+                    document.querySelector('#show-domain-only').click();
+                    return saved;
+                """)
+                assert saved_choice is enabled
+                saved_appearance = json.loads((config / "Settings.json").read_text())["appearance"]
+                assert saved_appearance["showDomainOnly"] is enabled
+                assert saved_appearance["showBookmarksBar"] == "onNewTabPage"
+
             assert script("""
                 return [...document.querySelectorAll('#horizontal-tab-min-width-preset option')].map(option => option.label);
             """) == ["Small", "Medium", "Large"], "Unexpected minimum tab width presets"
